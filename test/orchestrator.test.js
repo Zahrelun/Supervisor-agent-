@@ -5,17 +5,19 @@ import { Orchestrator } from '../src/orchestrator/orchestrator.js';
 import { InMemoryCrm } from '../src/integrations/crm.js';
 import { InMemoryNotionLogger } from '../src/integrations/notionLogger.js';
 import { InMemoryRedditClient } from '../src/integrations/redditClient.js';
+import { InMemoryEmailSender } from '../src/integrations/emailSender.js';
 
 function makeOrchestrator(overrides = {}) {
   return new Orchestrator({
     crm: new InMemoryCrm(),
     notionLogger: new InMemoryNotionLogger(),
     redditClient: new InMemoryRedditClient({}),
+    emailSender: new InMemoryEmailSender(),
     ...overrides,
   });
 }
 
-test('a form lead flows supervisor -> classifier -> email writer and logs each step', async () => {
+test('a form lead flows supervisor -> classifier -> email writer -> sent, and logs each step', async () => {
   const orchestrator = makeOrchestrator();
 
   const result = await orchestrator.handleLead({
@@ -28,10 +30,27 @@ test('a form lead flows supervisor -> classifier -> email writer and logs each s
 
   assert.equal(result.status, 'email_auto_send');
   assert.equal(result.emailDraft.to, 'renter@example.com');
+  assert.equal(result.sendResult.status, 'sent');
+  assert.equal(orchestrator.emailSender.sent.length, 1);
 
   const kinds = orchestrator.notionLogger.entries.map((e) => e.kind);
   assert.ok(kinds.includes('lead'));
   assert.ok(kinds.includes('email'));
+});
+
+test('leads that cannot be matched to a product are flagged, not sent', async () => {
+  const orchestrator = makeOrchestrator();
+
+  const result = await orchestrator.handleLead({
+    id: 'lead-2',
+    source: 'form',
+    email: 'unsure@example.com',
+    fields: { message: 'not sure what kind of problem this is' },
+    receivedAt: new Date().toISOString(),
+  });
+
+  assert.equal(result.status, 'flag_for_manual_review');
+  assert.equal(orchestrator.emailSender.sent.length, 0);
 });
 
 test('a Stripe webhook bypasses the supervisor entirely and fulfills directly', async () => {

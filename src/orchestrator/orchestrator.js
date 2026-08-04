@@ -6,6 +6,7 @@ import { RenewalWorker } from '../workers/renewalWorker.js';
 import { IntelligenceWorker } from '../workers/intelligenceWorker.js';
 import { ContentWorker } from '../workers/contentWorker.js';
 import { verifyStripeSignature, parseStripeEvent } from '../integrations/stripeWebhook.js';
+import { LoggingEmailSender } from '../integrations/emailSender.js';
 
 /**
  * Wires every trigger (form submit, Stripe webhook, scheduled job) to the
@@ -19,12 +20,14 @@ export class Orchestrator {
    *   notionLogger: import('../integrations/notionLogger.js').InMemoryNotionLogger,
    *   redditClient?: import('../integrations/redditClient.js').InMemoryRedditClient,
    *   llmClient?: import('../integrations/llmClient.js').RuleBasedLLMClient,
+   *   emailSender?: import('../integrations/emailSender.js').LoggingEmailSender,
    *   stripeWebhookSecret?: string,
    * }} deps
    */
-  constructor({ crm, notionLogger, redditClient, llmClient, stripeWebhookSecret }) {
+  constructor({ crm, notionLogger, redditClient, llmClient, emailSender, stripeWebhookSecret }) {
     this.crm = crm;
     this.notionLogger = notionLogger;
+    this.emailSender = emailSender ?? new LoggingEmailSender();
     this.stripeWebhookSecret = stripeWebhookSecret;
 
     this.supervisor = new Supervisor();
@@ -58,7 +61,12 @@ export class Orchestrator {
     const emailDraft = this.emailWriter.draft(classifierOutput);
     await this.notionLogger.logEmail(emailDraft);
 
-    return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft };
+    if (emailDraft.mode !== 'auto_send') {
+      return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft };
+    }
+
+    const sendResult = await this.emailSender.send(emailDraft);
+    return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft, sendResult };
   }
 
   /**

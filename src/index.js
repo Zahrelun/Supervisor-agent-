@@ -4,6 +4,7 @@ import { InMemoryCrm } from './integrations/crm.js';
 import { createNotionLoggerFromEnv } from './integrations/notionLogger.js';
 import { createLLMClientFromEnv } from './integrations/llmClient.js';
 import { PublicRedditClient } from './integrations/redditClient.js';
+import { createEmailSenderFromEnv } from './integrations/emailSender.js';
 
 const PORT = process.env.PORT ?? 8787;
 
@@ -11,6 +12,7 @@ const orchestrator = new Orchestrator({
   crm: new InMemoryCrm(),
   notionLogger: createNotionLoggerFromEnv(),
   llmClient: createLLMClientFromEnv(),
+  emailSender: createEmailSenderFromEnv(),
   redditClient: new PublicRedditClient(),
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
 });

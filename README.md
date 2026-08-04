@@ -74,6 +74,7 @@ npm start          # starts the HTTP server on :8787 (or $PORT)
 |---|---|
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Lead Classifier uses Claude to phrase the problem in plain language instead of static templates. |
 | `NOTION_TOKEN`, `NOTION_DB_LEADS`, `NOTION_DB_EMAILS`, `NOTION_DB_FULFILLMENT`, `NOTION_DB_RENEWALS`, `NOTION_DB_INTELLIGENCE`, `NOTION_DB_CONTENT` | Logs go to real Notion databases instead of in-memory. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Email Writer's `auto_send` drafts are actually sent via Resend instead of only logged. `RESEND_FROM_EMAIL` must be a verified sender/domain in your Resend account. |
 | `STRIPE_WEBHOOK_SECRET` | Enables signature verification on `/webhooks/stripe`. |
 | `PORT` | HTTP server port (default `8787`). |
 
@@ -105,6 +106,7 @@ src/
   integrations/
     crm.js                     in-memory CRM
     notionLogger.js            in-memory + real Notion REST logger
+    emailSender.js              logging/in-memory + real Resend sender
     stripeWebhook.js           signature verification + event parsing
     redditClient.js            in-memory + public Reddit client
     llmClient.js               rule-based fallback + Anthropic client
