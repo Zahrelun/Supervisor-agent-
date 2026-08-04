@@ -1,0 +1,16 @@
+{
+  "name": "supervisor-agent",
+  "version": "1.0.0",
+  "description": "Supervisor + worker operations engine for Unbound Status: routes leads to specialized AI workers for classification, email, fulfillment, renewals, intelligence, and content.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
