@@ -1,0 +1,16 @@
+node_modules/
+*.log
+.env
+
+# credentials and key material (never commit)
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+api_keys/
+*_api_key*
+*_secret*
+*_password*
+*_token*
