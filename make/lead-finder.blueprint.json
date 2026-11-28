@@ -1,0 +1,50 @@
+{
+  "name": "Lead Finder (from Pipeline Sketch)",
+  "metadata": { "version": 1 },
+  "flow": [
+    {
+      "id": 1,
+      "module": "reddit:WatchSubredditThingsByCategory",
+      "version": 1,
+      "parameters": { "subreddit": "r/planners", "limit": 10 },
+      "mapper": {}
+    },
+    {
+      "id": 2,
+      "module": "anthropic-claude:simpleTextPrompt",
+      "version": 1,
+      "parameters": { "model": "claude-haiku-5-5" },
+      "mapper": {
+        "prompt": "You are scoring a Reddit post for buying intent. I sell digital products (planners, templates, consumer rights guides). Read the post and answer in exactly this format.\nLINE 1: HOT, WARM, or COLD (HOT means the person states a clear need I can solve and seems ready to act soon).\nLINE 2: SCORE: a number from 0 to 100.\nLINE 3: REASON: one sentence.\nLINE 4: SUGGESTED REPLY: a short, friendly, helpful reply that does not sound like an ad.\n\nTitle: {{1.title}}\nPost: {{1.selftext}}\nLink: {{1.url}}"
+      }
+    },
+    {
+      "id": 3,
+      "module": "google-sheets:addRow",
+      "version": 2,
+      "parameters": {
+        "insertUnformatted": false,
+        "valueInputOption": "USER_ENTERED",
+        "insertDataOption": "INSERT_ROWS"
+      },
+      "mapper": {}
+    },
+    {
+      "id": 4,
+      "module": "zoho-mail:createDraft",
+      "version": 1,
+      "filter": {
+        "name": "Hot leads only",
+        "conditions": [[{ "a": "{{2.result}}", "o": "text:contain", "b": "HOT" }]]
+      },
+      "parameters": {},
+      "mapper": {
+        "fromAddress": "admin@useeitllc.com",
+        "toAddress": ["admin@useeitllc.com"],
+        "subject": "Hot lead: {{1.title}}",
+        "mailFormat": "html",
+        "content": "<p>Post: {{1.url}}</p><p>Author: {{1.author}}</p><pre>{{2.result}}</pre>"
+      }
+    }
+  ]
+}

@@ -115,3 +115,7 @@ src/
   index.js                    HTTP entrypoint
 test/                         node:test coverage for every module
 ```
+
+## Project coordination (Claude + KY)
+
+This repo is developed by two AI engineers and the owner. Start with `PROJECT_STATE.md`, then `HANDOFF.md`. Task list: `TASK_BOARD.md`. Decisions: `DECISIONS.md`. Evidence: `TEST_RESULTS.md`. Open problems: `BLOCKERS.md`. The natural-language interface prototype lives in `interface/`, and exported Make.com scenarios in `make/`. No credentials belong in this repo; run `bash scripts/check-no-secrets.sh` before committing.

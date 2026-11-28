@@ -1,0 +1,332 @@
+<title>Pipeline Sketch</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column. Prompt box on top, then a vertical pipeline whose steps expand in place to connect each app. */
+:root{
+  --bg:#EEF2F0; --surface:#FAFBFA; --ink:#14201D; --muted:#55645F; --line:#D3DCD8;
+  --accent:#0B6B5A; --accent-ink:#FFFFFF; --ok:#1B7F4B; --ok-bg:#DDF1E5; --warn:#9A5B00; --warn-bg:#FBEBCB;
+  --display:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;
+  --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1513; --surface:#162320; --ink:#E6EFEB; --muted:#92A39D; --line:#273733;
+    --accent:#4CC2A8; --accent-ink:#07201A; --ok:#6FD39A; --ok-bg:#17382A; --warn:#F0B45A; --warn-bg:#3A2D12;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1513; --surface:#162320; --ink:#E6EFEB; --muted:#92A39D; --line:#273733;
+  --accent:#4CC2A8; --accent-ink:#07201A; --ok:#6FD39A; --ok-bg:#17382A; --warn:#F0B45A; --warn-bg:#3A2D12;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--ink); font-family:var(--body); font-size:15px; line-height:1.55;
+  padding-block:28px 56px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap{max-width:760px;margin:0 auto;display:grid;gap:28px;min-width:0}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;line-height:1.15}
+h1{font-size:clamp(1.8rem,5vw,2.5rem);font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:8px 0 0;max-width:60ch}
+.label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+/* prompt */
+.ask{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:10px}
+.ask textarea{
+  width:100%;min-height:92px;resize:vertical;border:1px solid var(--line);border-radius:6px;background:var(--bg);
+  color:var(--ink);font:inherit;padding:10px 12px;
+}
+.ask textarea:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{
+  font:inherit;font-weight:600;border-radius:6px;padding:9px 14px;cursor:pointer;border:1px solid var(--accent);
+  background:var(--accent);color:var(--accent-ink);
+}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.mic{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:6px;padding:8px 10px;background:transparent;font-family:inherit}
+.try{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.try button{font:inherit;font-size:13px;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-align:left}
+
+/* progress */
+.bar{display:grid;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
+.bar-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.track{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--ok);width:0;transition:width .35s ease}
+.status-line{min-height:1.5em;color:var(--muted);font-size:14px}
+
+/* flow */
+.flow{list-style:none;margin:0;padding:0}
+.step{position:relative;padding-left:44px;padding-bottom:12px}
+.step:not(:last-child)::before{content:"";position:absolute;left:15px;top:36px;bottom:-4px;width:2px;background:var(--line)}
+.dot{position:absolute;left:6px;top:15px;width:20px;height:20px;border-radius:50%;border:2px solid var(--warn);background:var(--surface)}
+.step.ok .dot{background:var(--ok);border-color:var(--ok)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;min-width:0}
+.step.open .card{border-color:var(--accent)}
+.head{
+  width:100%;display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;font:inherit;color:inherit;
+  background:none;border:0;padding:12px 14px;cursor:pointer;align-items:start;min-width:0
+}
+.head h3{font-size:1.05rem;font-weight:600}
+.head .app{grid-column:1;color:var(--muted);font-size:13px}
+.pill{grid-row:1;grid-column:2;font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:99px;background:var(--warn-bg);color:var(--warn);white-space:nowrap}
+.step.ok .pill{background:var(--ok-bg);color:var(--ok)}
+.body{padding:0 14px 14px;display:grid;gap:14px;border-top:1px solid var(--line);padding-top:14px}
+.body p{margin:0}
+.apps{display:flex;flex-wrap:wrap;gap:8px}
+.chip{
+  font:inherit;font-size:14px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--bg);
+  color:var(--ink);cursor:pointer
+}
+.chip[aria-checked="true"]{border-color:var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:600}
+.note{font-size:13px;color:var(--muted)}
+a.link{color:var(--accent);font-weight:600;text-underline-offset:3px}
+.table{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:420px;font-size:13px}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line)}
+tr:last-child td{border-bottom:0}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500}
+td.num{font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.meter{display:inline-block;height:6px;border-radius:99px;background:var(--accent);vertical-align:middle;margin-right:8px}
+.foot{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:14px}
+:root{--free:#1456C8; --free-bg:#E1ECFC; --best:#7B2FBE; --best-bg:#EEDDFB; --on:#FFFFFF}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--free:#7FB0FF; --free-bg:#14284A; --best:#C9A2FF; --best-bg:#2D1B47; --on:#0E1513}}
+:root[data-theme="dark"]{--free:#7FB0FF; --free-bg:#14284A; --best:#C9A2FF; --best-bg:#2D1B47; --on:#0E1513}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.legend b{font-weight:600}
+.k-free{color:var(--free)}
+.k-best{color:var(--best);font-weight:600}
+.k-plain{color:var(--ink)}
+.nm.k-best::before{content:"\2605 "}
+.chip.k-free{border-color:var(--free);color:var(--free)}
+.chip.k-best{border-color:var(--best);color:var(--best);font-weight:600}
+.chip.k-plain{color:var(--ink)}
+.chip.k-free[aria-checked="true"]{background:var(--free);color:var(--on);border-color:var(--free)}
+.chip.k-best[aria-checked="true"]{background:var(--best);color:var(--on);border-color:var(--best)}
+.chip.k-plain[aria-checked="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tag{font-family:var(--mono);font-size:10px;letter-spacing:.04em;padding:2px 6px;border-radius:99px;margin-left:6px;vertical-align:middle;font-weight:500;background:var(--line);color:var(--muted)}
+.tag.free{background:var(--free-bg);color:var(--free)}
+.tag.best{background:var(--best-bg);color:var(--best)}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="label">Prototype</div>
+    <h1>Say what you want automated. See the pipeline.</h1>
+    <p class="sub">Describe it in plain words. The pipeline appears as steps you can open, pick an app for, and connect one at a time.</p>
+  </header>
+
+  <section class="ask" aria-label="Describe your automation">
+    <label class="label" for="prompt">What should it do?</label>
+    <textarea id="prompt">Every morning, find people online who are most likely to buy my digital products, score them, save them to a list, and send the best ones a friendly first message.</textarea>
+    <div class="row">
+      <button class="btn" id="build" type="button">Build my pipeline</button>
+      <button class="mic" type="button" disabled title="Voice input comes with the full app">Voice: full app only</button>
+    </div>
+    <div class="try"><span>Try another:</span>
+      <button type="button" id="try-viral">Research what is going viral on a topic and post about it</button>
+      <button type="button" id="try-pay">When someone pays on PayPal, log it in a sheet and email a receipt</button>
+    </div>
+  </section>
+
+  <section class="bar" aria-label="Pipeline progress">
+    <div class="bar-top">
+      <h2 id="plan-name" style="font-size:1.15rem">Lead finder</h2>
+      <span class="label" id="count">0 of 0 connected</span>
+    </div>
+    <div class="track"><div class="fill" id="fill"></div></div>
+    <div class="row">
+      <button class="btn" id="activate" type="button" disabled>Turn on pipeline</button>
+      <span class="status-line" id="status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <div class="legend" aria-label="Color key"><span><b class="k-free">Blue</b> has a free plan</span><span><b class="k-best">&#9733; Purple</b> is the best pick for that step</span><span><b>Black</b> is another option</span><span>Free plans have limits, so check each app's pricing.</span></div>
+
+  <ol class="flow" id="flow"></ol>
+
+  <p class="foot">Sketch only. Connections here are simulated, so nothing is sent and no account is created. In the full app, each Connect button would send you through that app's own sign-in and bring you back.</p>
+</div>
+
+<script>
+const TEMPLATES = {
+  leads: {
+    name: "Lead finder",
+    steps: [
+      { id:"t", kind:"Starts", title:"Every morning at 8:00", text:"The pipeline wakes up on its own and looks for new people.", auto:true,
+        apps:[{n:"Built-in schedule", note:"No account needed"}] },
+      { id:"f", kind:"Find", title:"Find people asking for what you sell", text:"Watches places where your buyers ask questions and picks up new posts that match your topics.",
+        apps:[{n:"Reddit", url:"https://www.reddit.com/register/"},{n:"Google Alerts", url:"https://www.google.com/alerts"},{n:"Tally form", url:"https://tally.so/"}] },
+      { id:"e", kind:"Enrich", title:"Add a way to reach them", text:"Looks up a public email or profile link for each person.",
+        apps:[{n:"Hunter", url:"https://hunter.io/"},{n:"Apollo", url:"https://www.apollo.io/"}] },
+      { id:"s", kind:"Score", title:"Rank who is most likely to buy", text:"Reads each post and gives a 0 to 100 score from buying signals such as a stated need, a deadline, or comparing options.", extra:"score",
+        apps:[{n:"Claude", url:"https://claude.ai/"}] },
+      { id:"d", kind:"Save", title:"Save every lead to a list", text:"Adds a row for each lead with the score, the source link, and the date.",
+        apps:[{n:"Airtable", url:"https://airtable.com/signup"},{n:"Google Sheets", url:"https://docs.google.com/spreadsheets/"},{n:"Notion", url:"https://www.notion.so/signup"}] },
+      { id:"o", kind:"Send", title:"Send the best ones a first message", text:"Only leads scoring 80 or higher get a short, friendly email. You approve each draft before it goes.",
+        apps:[{n:"Zoho Mail", url:"https://www.zoho.com/mail/signup.html"},{n:"Gmail", url:"https://accounts.google.com/signup"},{n:"Outlook", url:"https://outlook.live.com/"}] },
+      { id:"n", kind:"Notify", title:"Text me when a hot lead shows up", text:"One message per day with your top three leads.",
+        apps:[{n:"Twilio", url:"https://www.twilio.com/try-twilio"},{n:"Telegram", url:"https://telegram.org/"}] }
+    ]
+  },
+  pay: {
+    name: "Payment to receipt",
+    steps: [
+      { id:"t", kind:"Starts", title:"When someone pays you", text:"Starts the moment a new payment arrives.",
+        apps:[{n:"PayPal", url:"https://www.paypal.com/signup"}] },
+      { id:"d", kind:"Save", title:"Log the sale in a sheet", text:"Adds the buyer, item, amount, and date as a new row.",
+        apps:[{n:"Google Sheets", url:"https://docs.google.com/spreadsheets/"},{n:"Airtable", url:"https://airtable.com/signup"}] },
+      { id:"o", kind:"Send", title:"Email the buyer a receipt", text:"Sends a plain receipt with a thank-you line and your support address.",
+        apps:[{n:"Zoho Mail", url:"https://www.zoho.com/mail/signup.html"},{n:"Gmail", url:"https://accounts.google.com/signup"},{n:"Outlook", url:"https://outlook.live.com/"}] },
+      { id:"n", kind:"Save", title:"Add the buyer to your customer list", text:"Keeps one record per customer so you can follow up later.",
+        apps:[{n:"Mailchimp", url:"https://mailchimp.com/signup/"},{n:"Notion", url:"https://www.notion.so/signup"}] }
+    ]
+  },
+  viral: {
+    name: "Viral content engine",
+    steps: [
+      { id:"t", kind:"Starts", title:"When I email a topic", text:"Put the topic in the subject line and start it with Viral: for example, Viral: budgeting for single parents. Only emails from your own address count.",
+        apps:[{n:"Zoho Mail", url:"https://www.zoho.com/mail/signup.html"},{n:"Gmail", url:"https://accounts.google.com/signup"},{n:"Outlook", url:"https://outlook.live.com/"}] },
+      { id:"r", kind:"Research", title:"Find what is going viral on that topic", text:"Searches the top posts of the past week and keeps the 10 with the most votes and comments.",
+        apps:[{n:"Anysite", url:"https://www.make.com/en/integrations/anysite"},{n:"SerpApi", url:"https://serpapi.com/"}] },
+      { id:"w", kind:"Write", title:"Write an original post on what is working", text:"Finds the angle getting the most engagement and writes one new post under 260 characters. It does not copy anyone and does not make up facts.",
+        apps:[{n:"Claude", url:"https://claude.ai/"},{n:"Gemini", url:"https://gemini.google.com/"},{n:"ChatGPT", url:"https://chatgpt.com/"}] },
+      { id:"p", kind:"Post", title:"Post to the platforms I pick", text:"Adds the post to your Buffer queue for every platform you tick. Buffer publishes it at your next posting slot, so you can edit or delete it there first.", extra:"platforms",
+        apps:[{n:"Buffer", url:"https://buffer.com/"}] },
+      { id:"l", kind:"Save", title:"Log what was posted", text:"Adds a row with the topic, the post text, and the date.",
+        apps:[{n:"Google Sheets", url:"https://docs.google.com/spreadsheets/"},{n:"Airtable", url:"https://airtable.com/signup"},{n:"Notion", url:"https://www.notion.so/signup"}] }
+    ]
+  }
+};
+
+const SAMPLE_LEADS = [
+  ["Asked for a budgeting template, needs it this week", 91],
+  ["Comparing two planner options, asked about price", 84],
+  ["Shared a link to a similar product, no question", 57],
+  ["Browsing, no stated need", 38]
+];
+
+const FREE = new Set(["Built-in schedule","Zoho Mail","Gmail","Outlook","Reddit","Google Alerts","Tally form","Hunter","Apollo","Google Sheets","Airtable","Notion","Telegram","Mailchimp","SerpApi","Gemini","Buffer"]);
+const BEST = {
+  leads:{t:"Built-in schedule",f:"Reddit",e:"Hunter",s:"Claude",d:"Google Sheets",o:"Zoho Mail",n:"Telegram"},
+  pay:{t:"PayPal",d:"Google Sheets",o:"Zoho Mail",n:"Mailchimp"},
+  viral:{t:"Zoho Mail",r:"Anysite",w:"Claude",p:"Buffer",l:"Google Sheets"}
+};
+const PLATFORMS = [{n:"X"},{n:"LinkedIn"},{n:"Facebook"},{n:"Instagram",media:true},{n:"Pinterest",media:true},{n:"TikTok",media:true},{n:"YouTube",media:true}];
+let plat = {"X":true,"LinkedIn":true,"Facebook":true};
+let current = "leads", open = "f", conn = {}, pick = {}, focusId = null;
+const $ = id => document.getElementById(id);
+
+function steps(){ return TEMPLATES[current].steps; }
+function isDone(s){ return s.auto || (conn[s.id] && conn[s.id].status === "done"); }
+function bestOf(s){ const b = (BEST[current] || {})[s.id]; return b ? s.apps.findIndex(function(a){ return a.n === b; }) : -1; }
+function chosen(s){
+  if (pick[s.id] != null) return pick[s.id];
+  const b = bestOf(s); if (b >= 0) return b;
+  const f = s.apps.findIndex(function(a){ return FREE.has(a.n); });
+  return f >= 0 ? f : 0;
+}
+function tier(s, a){ return bestOf(s) === s.apps.indexOf(a) ? "best" : (FREE.has(a.n) ? "free" : "plain"); }
+function nm(s, a){ return '<span class="nm k-' + tier(s, a) + '">' + a.n + '</span>'; }
+function tags(s, a){ return (tier(s, a) === "best" ? '<span class="tag best">Best pick</span>' : '') + (FREE.has(a.n) ? '<span class="tag free">Free plan</span>' : ''); }
+
+function render(){
+  const list = steps();
+  const done = list.filter(isDone).length;
+  $("plan-name").textContent = TEMPLATES[current].name;
+  $("count").textContent = done + " of " + list.length + " connected";
+  $("fill").style.width = (done / list.length * 100) + "%";
+  $("activate").disabled = done < list.length;
+  $("flow").innerHTML = list.map(function(s){
+    const ok = isDone(s), isOpen = open === s.id, app = s.apps[chosen(s)];
+    const c = conn[s.id] || {};
+    let body = "";
+    if (isOpen) {
+      body += "<p>" + s.text + "</p>";
+      if (s.extra === "score") {
+        body += '<div><div class="label" style="margin-bottom:6px">Example scores, not real people</div><div class="table"><table><thead><tr><th>Post</th><th>Score</th></tr></thead><tbody>' +
+          SAMPLE_LEADS.map(function(r){ return "<tr><td>" + r[0] + '</td><td class="num"><span class="meter" style="width:' + (r[1]*0.6) + 'px"></span>' + r[1] + "</td></tr>"; }).join("") +
+          "</tbody></table></div></div>";
+      }
+      if (s.extra === "platforms") {
+        body += '<div><div class="label" style="margin-bottom:6px">Pick where it posts</div><div class="apps" role="group" aria-label="Platforms">' +
+          PLATFORMS.map(function(p){ return '<button class="chip" role="checkbox" aria-checked="' + !!plat[p.n] + '" data-act="plat" data-p="' + p.n + '" type="button">' + p.n + (p.media ? '<span class="tag">needs media</span>' : '') + "</button>"; }).join("") +
+          '</div><p class="note" style="margin-top:8px">Text-only posts work on X, LinkedIn and Facebook. Instagram, Pinterest, TikTok and YouTube need an image or video, which this first version does not add.</p></div>';
+      }
+      if (s.auto) {
+        body += '<p class="note">Nothing to connect here. The schedule runs inside the pipeline engine.</p>';
+      } else if (ok) {
+        body += '<div class="row"><span class="pill" style="grid-column:auto;background:var(--ok-bg);color:var(--ok)">Connected to ' + app.n + '</span><button class="btn ghost" data-act="disconnect" data-id="' + s.id + '" type="button">Disconnect</button></div>';
+      } else {
+        body += '<div><div class="label" style="margin-bottom:6px">Choose the app for this step</div><div class="apps" role="radiogroup" aria-label="App for this step">' +
+          s.apps.map(function(a,i){ return '<button class="chip k-' + tier(s, a) + '" role="radio" aria-checked="' + (i===chosen(s)) + '" data-act="pick" data-id="' + s.id + '" data-i="' + i + '" type="button">' + a.n + tags(s, a) + "</button>"; }).join("") +
+          "</div></div>" +
+          '<div class="row"><a class="link" href="' + app.url + '" target="_blank" rel="noopener">Create a free ' + app.n + ' account</a>' +
+          '<button class="btn" data-act="connect" data-id="' + s.id + '" type="button"' + (c.status==="busy" ? " disabled" : "") + ">" + (c.status==="busy" ? "Connecting…" : "I have an account, connect") + "</button></div>";
+      }
+    }
+    return '<li class="step' + (ok ? " ok" : "") + (isOpen ? " open" : "") + '"><span class="dot"></span><div class="card">' +
+      '<button class="head" id="h-' + s.id + '" data-act="toggle" data-id="' + s.id + '" aria-expanded="' + isOpen + '" type="button">' +
+      '<span class="label" style="grid-column:1">' + s.kind + '</span><span class="pill">' + (ok ? (s.auto ? "Ready" : "Connected") : "Needs connection") + "</span>" +
+      "<h3>" + s.title + "</h3>" + '<span class="app">' + (s.auto ? nm(s, s.apps[0]) : (ok ? nm(s, app) : s.apps.map(function(a){ return nm(s, a); }).join(" · "))) + "</span></button>" +
+      (isOpen ? '<div class="body">' + body + "</div>" : "") + "</div></li>";
+  }).join("");
+  if (focusId) { const el = $(focusId); if (el) el.focus(); focusId = null; }
+}
+
+$("flow").addEventListener("click", function(e){
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const id = b.dataset.id, act = b.dataset.act;
+  if (act === "toggle") { open = open === id ? null : id; focusId = "h-" + id; }
+  if (act === "pick") { pick[id] = +b.dataset.i; }
+  if (act === "plat") { plat[b.dataset.p] = !plat[b.dataset.p]; }
+  if (act === "disconnect") { delete conn[id]; $("status").textContent = ""; }
+  if (act === "connect") {
+    conn[id] = { status:"busy" };
+    setTimeout(function(){
+      conn[id] = { status:"done" };
+      const list = steps(), i = list.findIndex(function(s){ return s.id === id; });
+      const next = list.slice(i+1).find(function(s){ return !isDone(s); });
+      open = next ? next.id : null;
+      $("status").textContent = "Connected " + list[i].apps[chosen(list[i])].n + ".";
+      render();
+    }, 900);
+  }
+  render();
+});
+
+function build(){
+  const text = $("prompt").value.toLowerCase();
+  const wantsLeads = /lead|prospect/.test(text);
+  current = !wantsLeads && /viral|trending|popular content|social post|post to|publish to/.test(text) ? "viral"
+    : (!wantsLeads && /paypal|receipt|invoice|paid|payment/.test(text) ? "pay" : "leads");
+  conn = {}; pick = {};
+  open = steps().find(function(s){ return !s.auto; }).id;
+  $("status").textContent = "Pipeline built from your request. Open each step to connect it.";
+  render();
+}
+
+$("build").addEventListener("click", function(){
+  $("status").textContent = "Reading your request…";
+  setTimeout(build, 500);
+});
+$("try-viral").addEventListener("click", function(){
+  $("prompt").value = "When I email a topic in the subject line, research what is going viral on it, write a post, and publish it to the platforms I pick.";
+  build();
+});
+$("try-pay").addEventListener("click", function(){
+  $("prompt").value = "When someone pays on PayPal, log it in a sheet and email them a receipt.";
+  build();
+});
+$("activate").addEventListener("click", function(){
+  $("status").textContent = "Sketch only: this is where the pipeline would go live.";
+});
+
+render();
+</script>
