@@ -17,3 +17,18 @@ Base: Claude worker integration commit `655b7e53bffb111f3d839fe28a88580a7cc66cb3
 4. Run `npm test` and `bash scripts/check-no-secrets.sh`. Synthetic restart, process race, worker timeout/retry, exact evidence and Task Log adapter tests require no credentials.
 
 Do not run the HTTP server or enable production routes for this demo. Cross-branch combined acceptance and production security remain separate approval gates.
+
+### Single-launch integration demonstration
+
+Run `node scripts/demo-unattended-queue.mjs` on Node 24. It creates a temporary
+SQLite ledger, submits one synthetic Lead Classifier, Renewal and Content batch,
+and starts one worker to drain it. It verifies each completion and reopens the
+ledger in fresh processes to replay intake and show zero repeated executions.
+The script removes the temporary directory and prints counts and verification
+results. It uses no HTTP listener, provider credentials or Notion writes.
+
+On the integration branch, the trusted CLI is the entry point for this
+multi-worker test queue. The authenticated HTTP fixture endpoint continues to
+exercise the original controlled Lead Classifier path. Each path keeps its own
+test assignment identities. Use the persistent CLI ledger for scheduled
+multi-worker operation.

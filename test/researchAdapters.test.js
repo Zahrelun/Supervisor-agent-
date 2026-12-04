@@ -11,7 +11,8 @@ import { SourceError, getJson } from '../src/integrations/research/http.js';
 import { IntelligenceWorker } from '../src/workers/intelligenceWorker.js';
 
 const NOW = new Date('2026-12-04T12:00:00Z');
-const res = (body, { status = 200, headers = {} } = {}) => ({ status, ok: status >= 200 && status < 300, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+const res = (body, { status = 200, headers = {} } = {}) =>
+  new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
 const recorder = (handler) => { const calls = []; const fn = async (url, opts) => { calls.push({ url: String(url), opts }); return handler(String(url), opts); }; fn.calls = calls; return fn; };
 const q = (theme, text) => ({ theme, q: text });
 
@@ -184,4 +185,29 @@ test('Intelligence worker requires at least one source and still supports Reddit
   assert.throws(() => new IntelligenceWorker({}), /needs a researchClient or redditClient/);
   const env = await new IntelligenceWorker({ redditClient: { scan: async () => [] } }).execute({ taskId: 'RS-5', type: 'opportunity_scan', input: {} });
   assert.equal(env.status, 'needs_manual_review');
+});
+
+test('research requests keep timeouts and byte caps active while streaming, and refuse redirects', async () => {
+  let dnsRequest;
+  const oversized = () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(8));
+      controller.enqueue(new Uint8Array(8));
+    },
+  }));
+  await assert.rejects(() => getJson('https://example.test', {
+    fetchImpl: async (url, opts) => { dnsRequest = opts; return oversized(); },
+    maxBytes: 12,
+  }), (error) => error.code === 'bad_response');
+  assert.equal(dnsRequest.redirect, 'error');
+
+  await assert.rejects(() => getJson('https://example.test', {
+    timeoutMs: 25,
+    fetchImpl: async (url, { signal }) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1));
+        signal.addEventListener('abort', () => controller.error(new Error('provider body stalled')));
+      },
+    })),
+  }), (error) => error.code === 'timeout' && !error.message.includes('provider body'));
 });

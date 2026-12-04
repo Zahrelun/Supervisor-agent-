@@ -21,24 +21,48 @@ export class SourceError extends Error {
 async function request(url, { fetchImpl = globalThis.fetch, headers = {}, timeoutMs = 10000, maxBytes = 2_000_000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
   try {
-    response = await fetchImpl(url, { headers: { 'User-Agent': USER_AGENT, ...headers }, signal: controller.signal });
+    const response = await fetchImpl(url, {
+      headers: { 'User-Agent': USER_AGENT, ...headers }, signal: controller.signal, redirect: 'error',
+    });
+    if (response.status === 429 || response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      const seconds = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) : null;
+      throw new SourceError('rate_limited', `HTTP ${response.status}`, {
+        transient: true, status: response.status,
+        retryAfterMs: Number.isSafeInteger(seconds) ? seconds * 1000 : null,
+      });
+    }
+    if (!response.ok) {
+      throw new SourceError('http_error', `HTTP ${response.status}`, {
+        transient: response.status >= 500, status: response.status,
+      });
+    }
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      throw new SourceError('bad_response', 'response too large');
+    }
+
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = '';
+    for await (const chunk of response.body ?? []) {
+      size += chunk.byteLength;
+      if (size > maxBytes) throw new SourceError('bad_response', 'response too large');
+      text += decoder.decode(chunk, { stream: true });
+    }
+    return text + decoder.decode();
   } catch (error) {
-    const timedOut = error?.name === 'AbortError';
-    throw new SourceError(timedOut ? 'timeout' : 'network', timedOut ? `timed out after ${timeoutMs}ms` : `network error: ${error?.cause?.code ?? error?.message ?? 'unknown'}`, { transient: true });
+    if (error instanceof SourceError) throw error;
+    if (controller.signal.aborted) {
+      throw new SourceError('timeout', `timed out after ${timeoutMs}ms`, { transient: true });
+    }
+    const code = error?.cause?.code;
+    const reason = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET'].includes(code) ? code : 'unavailable';
+    throw new SourceError('network', `network error: ${reason}`, { transient: true });
   } finally {
     clearTimeout(timer);
+    controller.abort();
   }
-  if (response.status === 429 || response.status === 503) {
-    const seconds = Number(response.headers?.get?.('retry-after'));
-    throw new SourceError('rate_limited', `HTTP ${response.status}`, { transient: true, status: response.status, retryAfterMs: Number.isFinite(seconds) ? seconds * 1000 : null });
-  }
-  if (response.status >= 500) throw new SourceError('http_error', `HTTP ${response.status}`, { transient: true, status: response.status });
-  if (!response.ok) throw new SourceError('http_error', `HTTP ${response.status}`, { transient: false, status: response.status });
-  const text = await response.text();
-  if (text.length > maxBytes) throw new SourceError('bad_response', 'response too large');
-  return text;
 }
 
 export async function getJson(url, options = {}) {

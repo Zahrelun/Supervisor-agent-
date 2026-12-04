@@ -32,7 +32,7 @@ export class ResearchClient {
         report.push({ adapter: adapter.name, status: 'ok', items: items.length, skippedQueries });
         return items;
       } catch (error) {
-        report.push({ adapter: adapter.name, status: 'failed', code: error.code ?? 'error', transient: error.transient ?? false, retryAfterMs: error.retryAfterMs ?? null, message: String(error.message).slice(0, 200) });
+        report.push({ adapter: adapter.name, status: 'failed', code: error.code ?? 'error', transient: error.transient ?? false, retryAfterMs: error.retryAfterMs ?? null });
         return null;
       }
     };
