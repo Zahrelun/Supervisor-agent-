@@ -85,3 +85,13 @@ See [Codex security and QA report](docs/reviews/2026-12-04-codex-security-and-qa
 | 2026-12-04 | `897e325` | `node scripts/worker-fixture-run.mjs` | Six worker fixtures completed. Payment replay was detected. No email was sent and publishing was disabled. |
 
 See [integration QA and production readiness](docs/reviews/2026-12-04-codex-integration-qa.md) for the source revisions, measured lifecycle evidence and remaining gates.
+
+## Codex unified persistence QA
+
+| Date | Revision | Command | Actual result |
+|---|---|---|---|
+| 2026-12-04 | `d27fd94` | Fresh archive and `node --test --test-isolation=none` | 93 passed, 0 failed, 0 skipped. |
+| 2026-12-04 | `590646a` | `npm test` and `node --test --test-isolation=none` | 124 passed, 0 failed, 0 skipped in each run. |
+| 2026-12-04 | `590646a` | `node scripts/demo-unattended-queue.mjs` | 3 completed, 3 duplicate submissions held, 0 executions on restart. |
+
+See [unified persistence evidence](docs/reviews/2026-12-04-codex-unified-persistence.md) for the verified Notion rows, merge revisions and minimum continuous-operation setup.
