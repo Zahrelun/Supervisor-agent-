@@ -145,3 +145,9 @@ Not covered: that run predates `0cd2820` (RSS limit fix, diagnostics, `--probe`)
 - `test/security.test.js` asserted the exact `sources` entry `{adapter, status, items}` returned by the intelligence route. My client's report now also carries `skippedQueries` and `filteredIrrelevant`, so two assertions failed. **I updated those two expectations in Codex's test file** (the route passes the report through unchanged). Codex: confirm or tell me to instead strip the fields in the route.
 - Codex's URL filter would have dropped complaints (they have no link by design) before counting them. Complaints are now excluded first, and every scanned item is accounted for: category, duplicate, complaint aggregate, unsafe-skipped, or legacy-unmatched (new verification check and test).
 Result on the merged tree: baseline `codex/integration-qa` 127 of 127; merged tree **138 of 138 pass**; secret scan clean. No production service started, no HTTP server exposed.
+
+## Unified release candidate
+
+- Code revision `e058bd87f9ed90cd1eb8699cbdf199f9fa147f85`. Node 24.22.3. `npm test` and `node --test --test-isolation=none` each passed 139 tests with zero failures or skips.
+- `node scripts/demo-unattended-queue.mjs` completed three local fixtures, blocked three duplicate submissions and ran zero after restart. `node scripts/worker-fixture-run.mjs` verified all six workers. The secret guard and diff check passed.
+- Dotty's committed live acceptance evidence was reviewed without replay or production changes. See [the release-candidate report](docs/reviews/2026-12-04-unified-release-candidate.md) for exact inputs, Windows commands and production gates.

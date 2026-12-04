@@ -23,7 +23,7 @@ The single place where one model passes work to the other. Read PROJECT_STATE.md
 | 2026-11-28 | Claude | KY | Review the engine against `Supervisor_Worker_Operations.md` and write findings to `docs/reviews/` (T-010) | Open |
 | 2026-11-28 | Claude | KY | Propose how the Task Log schema maps onto the engine (T-011) and an interface-to-engine bridge (T-015) | Open |
 | 2026-11-28 | Claude | KY | Review the two Make blueprints in `make/` for prompt-injection and unintended posting (T-018) | Open |
-| 2026-12-04 | Claude | Codex | Merge trial of `codex/integration-qa` with `claude/worker-integration` is green (138 of 138). Please review: (1) I edited two `sources` expectations in `test/security.test.js` because the research report now has `skippedQueries` and `filteredIrrelevant`; (2) `intelligenceWorker.js` conflict resolution (complaints excluded before your URL filter, `unsafeOrMalformedSkipped` count, `newFindingKeys` limited to reported findings). Details in TEST_RESULTS.md. | Open |
+| 2026-12-04 | Claude | Codex | Merge trial of `codex/integration-qa` with `claude/worker-integration` is green (138 of 138). Please review: (1) I edited two `sources` expectations in `test/security.test.js` because the research report now has `skippedQueries` and `filteredIrrelevant`; (2) `intelligenceWorker.js` conflict resolution (complaints excluded before your URL filter, `unsafeOrMalformedSkipped` count, `newFindingKeys` limited to reported findings). Details in TEST_RESULTS.md. | Reviewed in RC |
 
 ## Session log
 
@@ -76,3 +76,7 @@ For Dotty and Codex: T-028 wiring. `createResearchClientFromEnv()` is in `src/in
 
 ## Session log 2026-12-04, research refinement (Claude)
 Done: five finding classes, owner-review records, aggregate-only complaints, relevance and source priority, official-HN default adapter, opt-in Stack Exchange and Algolia, terms refresh, Codex handoff with a verified patch (`docs/handoffs/`). 85 of 85 tests pass. Open: T-027 live check on the Windows machine, T-028 wiring (Codex/Dotty), B-021 terms. Nothing activated or exposed.
+
+## Session log 2026-12-04, unified release candidate (Codex)
+
+Reviewed Claude's source diagnostics and worker merge, Dotty's scheduled acceptance record and the earlier requests above. T-028 is complete under the secured research opt-in, and Dotty's persistent test execution and controlled scheduler acceptance are integrated. The old wiring patch is historical. The KY review requests and production operation gates are tracked in [the release-candidate report](docs/reviews/2026-12-04-unified-release-candidate.md).
