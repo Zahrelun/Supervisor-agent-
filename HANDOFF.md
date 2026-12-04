@@ -63,3 +63,12 @@ Actual evidence gathered: Make and Notion agree on the three successful 7296210 
 For KY: please re-verify the Make execution IDs yourself and compare them with the Task Log rows listed in `docs/make-worker-map.md`. Check that I classified 7296210 correctly as a fixture, not a dispatcher.
 For Dotty: B-015, push your execution layer to a branch. Read `docs/worker-execution-interface.md` and tell me what does not fit your runner.
 For the owner: B-012 (Zoho, Reddit/Anysite, Anthropic connections), B-014 (share the sheet), B-017 (leave 7296210 active or not). None of these block the rest of the work.
+
+## Session log 2026-12-04, Phase 3 (Claude, research adapters)
+Done: six adapters (CFPB, Federal Register, Hacker News, Stack Exchange, GitHub, FTC RSS), `ResearchClient` with merge and first-success fallback, Intelligence worker integration (source report as verification evidence), 18 new tests, 76 of 76 pass, two mutation checks. Terms and limits evaluated in `docs/research-sources.md` with verified / secondary / not-verified marked per claim.
+
+Live evidence: only GitHub is reachable from the sandbox and it returned real data. The other five failed with ENOTFOUND (sandbox restriction). The merged run still returned results, which is the fallback working under real conditions.
+
+For KY: re-check the verified/secondary/not-verified labels in `docs/research-sources.md`, and review the Zoho scope finding (B-018).
+For the owner or whoever has the Windows machine: run `node scripts/research-live-check.mjs` and paste the output into TEST_RESULTS.md (T-027). That is the only way to confirm the four fixture-only parsers.
+For Dotty and Codex: T-028 wiring. `createResearchClientFromEnv()` is in `src/integrations/research/researchClient.js`. Pass it as `researchClient` to `IntelligenceWorker`. I did not touch `src/index.js` or the orchestrator.

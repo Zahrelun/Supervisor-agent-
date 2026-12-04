@@ -52,5 +52,8 @@ Claude: worker functionality. Dotty: persistent execution, duplicate prevention,
 ## D-011 Task ID is required and never generated (2026-12-04, Claude, from KY/owner instruction)
 `executeWorker` rejects an assignment with no usable `taskId` before running anything, and the ID in the envelope is exactly the caller's. `completed` also requires non-empty verification evidence. Tests: `test/workerContractGuards.test.js`. KY review: pending.
 
+## D-012 Reddit is optional; research uses interchangeable adapters (2026-12-04, Claude, from owner's Phase 3 amendment)
+`IntelligenceWorker` takes a `researchClient` (CFPB, Federal Register, Hacker News, Stack Exchange, GitHub, government RSS) or an optional `redditClient`. One failing source never fails a run; all failing reports `failed`. Public documented endpoints only, no scraping or bypass. Business-automation and financial-opportunity items are kept with a category and are never `actionable` without a matching product. KY review: pending.
+
 ## D-010 Draft-only email enforced in code (2026-12-04, Claude)
 `EmailWriter` now always returns `mode: draft`. High confidence is kept as `wouldAutoSend` for review only. The orchestrator no longer calls `emailSender.send()`. This closes the D-005 contradiction KY found. Commit fec2f60.
