@@ -98,3 +98,24 @@ test('no worker path sends mail, publishes, or moves money (structural check on 
   const content = await new ContentWorker().execute({ taskId: 'N-2', type: 'content_request', input: { problem: 'x', verified: true, formats: ['blog_post'], sources: [{ url: 'https://e.com/a' }] } });
   assert.ok(content.result.drafts.every((d) => d.publishing === 'disabled'));
 });
+
+test('worker results retain HTTPS references and reject executable or credential-bearing links', async () => {
+  const intelligence = new IntelligenceWorker({ redditClient: new InMemoryRedditClient({}) });
+  const title = 'How do I get an old eviction record removed from tenant screening?';
+  const unsafe = ['javascript:alert(1)', 'https://name:pass@example.org/report'];
+  const input = { threads: [
+    ...unsafe.map((url) => ({ title, url })),
+    { title, url: 'https://example.org/report' },
+  ] };
+  const finding = await intelligence.execute({ taskId: 'safe-links', type: 'opportunity_scan', input });
+  assert.deepEqual(finding.sources.map((source) => source.url), ['https://example.org/report']);
+  const content = new ContentWorker();
+  for (const url of unsafe) {
+    const result = await content.execute({
+      taskId: 'unsafe-link', type: 'content_request',
+      input: { problem: 'x', verified: true, sources: [{ url }] },
+    });
+    assert.equal(result.status, 'needs_manual_review');
+    assert.equal(result.result, null);
+  }
+});

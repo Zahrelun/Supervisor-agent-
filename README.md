@@ -51,7 +51,7 @@ The HTTP runtime uses the in-memory logger and CRM for fixture runs.
 ## Running it
 
 ```bash
-npm test          # runs the full suite (node's built-in test runner, no deps)
+npm test          # Node 24 or later, built-in test runner and SQLite
 npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 ```
 
@@ -63,6 +63,8 @@ npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 | POST   | `/webhooks/stripe`             | Stripe webhook (fulfillment)      |
 | POST   | `/internal/renewal-sweep`      | Scheduled renewal check           |
 | POST   | `/internal/intelligence-scan`  | Scheduled Reddit scan             |
+| POST   | `/internal/controlled-assignments` | Submit a batch of durable local fixtures |
+| GET    | `/internal/controlled-assignments/<key>` | Read local fixture status |
 | GET    | `/health`                      | Health check                      |
 
 ### HTTP configuration
@@ -72,10 +74,11 @@ npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 | `SUPERVISOR_FORM_TOKEN` | Bearer token for `/webhooks/form`. Use a random value of at least 32 characters. |
 | `SUPERVISOR_INTERNAL_TOKEN` | Separate bearer token for both `/internal/` routes. Use a different random value of at least 32 characters. |
 | `STRIPE_WEBHOOK_SECRET` | Required Stripe test webhook signing secret. The server verifies the exact body bytes and requires `livemode: false`. |
+| `SUPERVISOR_FIXTURE_DB_PATH` | Absolute path to Dotty's SQLite fixture ledger in an existing private directory. Enables the local queue. |
 | `PORT` | Loopback port (default `8787`). |
 
 Form and Stripe requests require `application/json` and are limited to 64 KiB.
-Scheduled endpoints accept authenticated POST requests with an empty body.
+The renewal sweep and intelligence scan accept authenticated POST requests with an empty body. The controlled queue uses the internal bearer token and requires JSON.
 Form and Stripe responses return a status only. Renewal responses return counts.
 `/health` reports process liveness.
 
@@ -83,6 +86,22 @@ The HTTP runtime uses fixtures and ignores service credentials for Notion,
 Anthropic and Resend. Worker emails are drafts. Live payment fulfillment and
 automatic publishing are blocked. External execution requires owner approval and
 integration with durable task tracking and an approved delivery flow.
+
+### Durable local fixture queue
+
+Submit one to 20 entries with `POST /internal/controlled-assignments`:
+
+```json
+{"testRun":true,"assignments":[{"key":"fixture-001"},{"key":"fixture-002","mode":"transient_once"}]}
+```
+
+The queue accepts synthetic keys and fixture modes only. A 202 response confirms
+that intake was committed. The server drains accepted fixtures automatically and
+recovers unfinished fixtures with expired leases when restarted on the same
+SQLite file. Reusing a key with the same mode returns a duplicate receipt.
+A different mode for an existing key is a conflict and rolls back the batch.
+Poll the authenticated status route for completion. External Make delivery
+remains a controlled operator action through Dotty's separate ledger commands.
 
 ## What you never touch
 

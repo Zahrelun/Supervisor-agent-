@@ -1,3 +1,4 @@
+import { isSafeResearchUrl } from '../security/researchUrl.js';
 import { executeWorker, WORKER_IDS } from './contract.js';
 
 const FORMATS = ['youtube_script', 'podcast_outline', 'tiktok_caption', 'blog_post', 'product_description'];
@@ -91,7 +92,16 @@ export class ContentWorker {
         const i = a.input;
         if (!i?.problem) return { status: 'rejected', reasons: ['input.problem is required'] };
         if (i.verified !== true) return { status: 'needs_manual_review', reasons: ['research is not marked verified'] };
-        if (!(i.sources ?? []).some((s) => s?.url)) return { status: 'needs_manual_review', reasons: ['no source links to attribute'] };
+        if (!Array.isArray(i.sources) || !i.sources.length || !i.sources.every((s) => isSafeResearchUrl(s?.url))) {
+          return { status: 'needs_manual_review', reasons: ['valid HTTPS source links are required'] };
+        }
+        if (i.link !== undefined && !isSafeResearchUrl(i.link)) {
+          return { status: 'needs_manual_review', reasons: ['the reference link must use HTTPS'] };
+        }
+        if (i.formats !== undefined && (!Array.isArray(i.formats) || !i.formats.length ||
+            !i.formats.every((format) => FORMATS.includes(format)))) {
+          return { status: 'rejected', reasons: ['at least one supported format is required'] };
+        }
         return null;
       },
       fn: async (input) => {

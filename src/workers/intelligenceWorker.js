@@ -1,6 +1,7 @@
 import { PILLARS, PILLAR_SUBREDDITS, detectPillar } from '../config/pillars.js';
 import { findProductByKeywords } from '../config/products.js';
 import { createHash } from 'node:crypto';
+import { isSafeResearchUrl } from '../security/researchUrl.js';
 import { executeWorker, WORKER_IDS } from './contract.js';
 
 const ANGER_SIGNALS = ['furious', 'angry', 'unacceptable', 'scam', 'ridiculous', 'fed up'];
@@ -108,7 +109,7 @@ export class IntelligenceWorker {
     const opportunities = [];
     let duplicates = 0;
     for (const thread of threads) {
-      if (!isResearchThread(thread) || !isRedditThreadUrl(thread.url)) continue;
+      if (!isResearchThread(thread) || !isSafeResearchUrl(thread.url)) continue;
       const key = findingKey(thread);
       if (known.has(key) || seen.has(key)) { duplicates += 1; continue; }
       seen.add(key);

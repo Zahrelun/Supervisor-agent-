@@ -3,7 +3,28 @@ import { Orchestrator } from './orchestrator/orchestrator.js';
 import { InMemoryCrm } from './integrations/crm.js';
 import { InMemoryNotionLogger } from './integrations/notionLogger.js';
 import { InMemoryRedditClient } from './integrations/redditClient.js';
-import { RequestError, parseJson, readJsonBytes, requireBearer, validateLead } from './security/httpInput.js';
+import { RequestError, parseJson, readJsonBytes, requireBearer, validateLead, isRecord } from './security/httpInput.js';
+
+import { createControlledQueue } from './tasks/controlledQueue.js';
+import { fixtureModes, isFixtureKey } from './tasks/controlledAssignment.js';
+
+const CONTROLLED_PATH = '/internal/controlled-assignments';
+
+function controlledBatch(body) {
+  if (!isRecord(body) || body.testRun !== true ||
+      Object.keys(body).some((key) => !['testRun', 'assignments'].includes(key)) ||
+      !Array.isArray(body.assignments) || body.assignments.length < 1 || body.assignments.length > 20) {
+    throw new RequestError(400, 'invalid_fixture_batch');
+  }
+  return body.assignments.map((item) => {
+    if (!isRecord(item) || !isFixtureKey(item.key) ||
+        Object.keys(item).some((key) => !['key', 'mode'].includes(key)) ||
+        (item.mode !== undefined && !fixtureModes.has(item.mode))) {
+      throw new RequestError(400, 'invalid_fixture_batch');
+    }
+    return { key: item.key, mode: item.mode ?? 'success' };
+  });
+}
 
 function sendJson(res, statusCode, body, headers = {}) {
   res.writeHead(statusCode, {
@@ -25,7 +46,8 @@ function createRuntime(env) {
 }
 
 export function createSupervisorServer({ env = process.env, runtime = createRuntime(env) } = {}) {
-  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
+  const queue = createControlledQueue(env.SUPERVISOR_FIXTURE_DB_PATH);
+  const httpServer = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         return sendJson(res, 200, { status: 'ok' });
@@ -49,6 +71,24 @@ export function createSupervisorServer({ env = process.env, runtime = createRunt
         });
         const codes = { invalid_signature: 400, invalid_payload: 400, live_event_blocked: 403 };
         return sendJson(res, codes[result.status] ?? 200, { status: result.status });
+      }
+
+      if (req.method === 'POST' && req.url === CONTROLLED_PATH) {
+        requireBearer(req, env.SUPERVISOR_INTERNAL_TOKEN);
+        if (!queue) throw new RequestError(503, 'fixture_queue_unavailable');
+        const items = controlledBatch(parseJson(await readJsonBytes(req)));
+        const receipts = queue.enqueue(items);
+        if (!receipts) throw new RequestError(409, 'fixture_key_conflict');
+        return sendJson(res, 202, { receipts });
+      }
+
+      if (req.method === 'GET' && req.url?.startsWith(CONTROLLED_PATH + '/')) {
+        requireBearer(req, env.SUPERVISOR_INTERNAL_TOKEN);
+        if (!queue) throw new RequestError(503, 'fixture_queue_unavailable');
+        const key = req.url.slice(CONTROLLED_PATH.length + 1);
+        if (!isFixtureKey(key)) throw new RequestError(400, 'invalid_fixture_key');
+        const status = queue.status(key);
+        return status ? sendJson(res, 200, status) : sendJson(res, 404, { error: 'not_found' });
       }
 
       if (req.method === 'POST' &&
@@ -75,10 +115,33 @@ export function createSupervisorServer({ env = process.env, runtime = createRunt
         const headers = error.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {};
         return sendJson(res, error.status, { error: error.message }, { ...headers, Connection: 'close' });
       }
+      if (req.url?.startsWith(CONTROLLED_PATH) && error?.code === 'ERR_SQLITE_ERROR') {
+        return sendJson(res, 503, { error: 'fixture_queue_unavailable' }, { Connection: 'close' });
+      }
       console.error('Supervisor request failed');
       sendJson(res, 500, { error: 'internal_error' }, { Connection: 'close' });
     }
   });
+  if (queue) {
+    let timer;
+    let unavailable = false;
+    const drain = async () => {
+      try {
+        await queue.drain();
+        unavailable = false;
+      } catch {
+        if (!unavailable) console.error('Supervisor fixture queue unavailable');
+        unavailable = true;
+      }
+    };
+    httpServer.on('listening', () => {
+      void drain();
+      timer = setInterval(drain, 250);
+      timer.unref();
+    });
+    httpServer.on('close', () => clearInterval(timer));
+  }
+  return httpServer;
 }
 
 const orchestrator = createRuntime(process.env);
