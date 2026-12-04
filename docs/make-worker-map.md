@@ -49,3 +49,16 @@ No webhooks or mailhooks exist (`hooks_list` returned empty).
 | Task Log query (5 rows) | Rows cite those execution IDs: `fe55…` (DOTTY-T012-20261203-RESTART-001, Completed), `d7fb…` (DOTTY-T012-20261203-E2E-002, Completed), `7ef1…` (KY-20261203-E2E-001, Completed). Execution IDs in Notion match Make's own list, so they are not invented. Also one local-fixture row (Verified, no Make ID) and one `Received` row (DOTTY-T012-NOTION-INTAKE-001). The earlier "zero rows" audit result is out of date. |
 | Google Sheets read of `Opportunities` (rows the Notion summaries cite: 3, 4, 5) | **Permission denied** for Claude's Google connector. The sheet belongs to a different Google account (useeitunbound@gmail.com). The row numbers in Notion are therefore not independently confirmed by Claude. |
 | Public Reddit fetch from the sandbox (`PublicRedditClient`, r/tenant, limit 3) | Failed: `fetch failed ENOTFOUND`. The sandbox cannot resolve the host. |
+
+## Update 2026-12-04 (Phase 3): Zoho connection and Reddit
+
+| Check | Result |
+|---|---|
+| `connections_list` | Connection 12672151 "Unbound's Zoho Mail connection", app zoho-mail, OAuth, visibility team, used by scenario 7177018 only. |
+| `connections_get` 12672151 | Scopes: `ZohoMail.accounts.READ`, `ZohoMail.messages.CREATE`, `ZohoMail.organization.accounts.READ`. The API response has no live-status field, so "status OK" is the owner's statement; the only thing Claude can confirm is that the connection exists and is attached. |
+| `scenarios_get` 7177018 | `zoho-mail:createDraft` module has connection 12672151, account admin@useeitllc.com, `setupValidation.valid: true`, filter "Hot leads only", mailFormat html, toAddress admin@useeitllc.com. Scenario inactive, 0 executions, last edited 2026-12-04 08:04 UTC. |
+| Still not configured in 7177018 | Trigger `reddit:WatchSubredditThingsByCategory` (no Reddit connection, no epoch), `anthropic-claude:simpleTextPrompt` (model field empty, no Anthropic connection), `google-sheets:addRow` (no connection, empty mapper). The scenario cannot run as built. |
+
+Two things to know. First, the `ZohoMail.messages.CREATE` scope name does not separate drafts from sending. As I understand Zoho's scope documentation, the same scope covers both, so draft-only is enforced by which module the scenario uses, not by the connection. Treat the connection as able to send. Second, the draft in 7177018 is addressed to admin@useeitllc.com (a note to yourself), not to a lead.
+
+Reddit-free path: the engine's Intelligence worker now takes a research client (see `docs/research-sources.md`). The Make scenario was not edited. Replacing its Reddit trigger would mean either an HTTP module calling public APIs directly (and an Anthropic connection, which is paid) or feeding it from the engine once the engine is hosted. That is a decision for the owner and KY.

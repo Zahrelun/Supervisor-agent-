@@ -60,6 +60,9 @@ All six workers have `execute(assignment)` returning the shared envelope (`src/w
 ## Integration readiness (2026-12-04)
 Workers need a caller-provided `taskId`, and cannot report `completed` without verification evidence (D-011). Interface for Dotty: `docs/worker-execution-interface.md`. Make audit and worker-to-module map: `docs/make-worker-map.md`. 58 of 58 tests pass. The HTTP server must not be exposed or deployed until Codex's security controls and Dotty's persistence layer are integrated and verified.
 
+## Research sources (2026-12-04, Phase 3)
+Reddit is no longer required. Six adapters sit behind `ResearchClient` with merge and first-success fallback. 76 of 76 tests pass. Live verification: GitHub only (sandbox network). Terms and limits, with what is verified and what is not, are in `docs/research-sources.md`. Zoho connection 12672151 is attached to Lead Finder's Create Draft module; see `docs/make-worker-map.md`.
+
 ## Known gaps between spec, code and Notion
 
 1. The Notion Task Log has Idempotency Key, Attempts, Make Execution ID, Test Run, and the statuses Duplicate Blocked and Needs Manual Review. `src/` has no idempotency, duplicate blocking, attempt tracking or failure test. It logs to six per-type databases (leads, emails, fulfillment, renewals, intelligence, content), not to the Task Log.

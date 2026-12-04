@@ -3,6 +3,7 @@ import { findProductByKeywords } from '../config/products.js';
 import { createHash } from 'node:crypto';
 import { isSafeResearchUrl } from '../security/researchUrl.js';
 import { executeWorker, WORKER_IDS } from './contract.js';
+import { RESEARCH_QUERIES } from '../config/researchQueries.js';
 
 const ANGER_SIGNALS = ['furious', 'angry', 'unacceptable', 'scam', 'ridiculous', 'fed up'];
 const FEAR_SIGNALS = ['scared', 'terrified', 'losing my', 'about to be evicted', 'panic'];
@@ -40,7 +41,7 @@ const PROBLEM_SIGNATURES = [
 ];
 
 // Buy/seek-help intent phrases used by the Opportunity Hunter.
-const INTENT_SIGNALS = ['how do i', 'how can i', 'need help', 'anyone know', 'where can i', 'what do i do', 'is there a template', 'looking for', 'help me', 'can someone explain'];
+const INTENT_SIGNALS = ['how do i', 'how can i', 'need help', 'anyone know', 'where can i', 'what do i do', 'is there a template', 'looking for', 'help me', 'can someone explain', 'is there a way to', 'feature request', 'wish there was', 'would pay for'];
 const KNOWN_SUBREDDITS = new Set(Object.values(PILLAR_SUBREDDITS).flat().map((s) => s.toLowerCase()));
 
 /** Stable key for a thread so the same source is never reported twice. */
@@ -54,7 +55,22 @@ export function findingKey(thread) {
  * a watched community with real engagement, a resolvable link and a timestamp
  * is 'medium'; weaker evidence is 'low'. Nothing is 'high' without a human.
  */
+function assessAdapterSource(thread) {
+  const reasons = [];
+  let points = 0;
+  if (OFFICIAL_SOURCES.has(thread.source)) { points += 2; reasons.push('official government source'); }
+  else if (PUBLIC_PLATFORMS.has(thread.source)) { points += 1; reasons.push('established public platform'); }
+  if (/^https:\/\//.test(thread.url ?? '')) { points += 1; reasons.push('https link to the source item'); }
+  if ((thread.numComments ?? 0) >= 3 || (thread.score ?? 0) >= 10) { points += 1; reasons.push('engagement from other users'); }
+  if (thread.createdAt) { points += 1; reasons.push('has source timestamp'); }
+  return { level: points >= 3 ? 'medium' : 'low', points, reasons };
+}
+
+const OFFICIAL_SOURCES = new Set(['cfpb', 'federal_register', 'gov_rss']);
+const PUBLIC_PLATFORMS = new Set(['hackernews', 'stackexchange', 'github']);
+
 export function assessSource(thread) {
+  if (thread.source) return assessAdapterSource(thread);
   const reasons = [];
   let points = 0;
   if (KNOWN_SUBREDDITS.has(String(thread.subreddit).toLowerCase())) { points += 1; reasons.push('watched community'); }
@@ -92,8 +108,22 @@ export class IntelligenceWorker {
   /**
    * @param {{ redditClient: import('../integrations/redditClient.js').InMemoryRedditClient }} deps
    */
-  constructor({ redditClient }) {
+  constructor({ redditClient = null, researchClient = null } = {}) {
+    // Reddit is optional. `researchClient` (src/integrations/research) is the
+    // preferred source: public APIs, RSS and official datasets, with fallback.
+    if (!redditClient && !researchClient) throw new Error('IntelligenceWorker needs a researchClient or redditClient');
     this.redditClient = redditClient;
+    this.researchClient = researchClient;
+  }
+
+  /** Returns { threads, sourceReport }. Throws if every source fails. */
+  async fetchThreads({ queries, subreddits, limit } = {}) {
+    if (this.researchClient) {
+      const { items, report } = await this.researchClient.search({ queries: queries ?? RESEARCH_QUERIES, limit });
+      return { threads: items, sourceReport: report };
+    }
+    const threads = await this.redditClient.scan(subreddits ?? Object.values(PILLAR_SUBREDDITS).flat());
+    return { threads, sourceReport: [{ adapter: 'reddit', status: 'ok', items: threads.length }] };
   }
 
   /**
@@ -117,7 +147,10 @@ export class IntelligenceWorker {
       const intentHits = INTENT_SIGNALS.filter((s) => text.includes(s));
       if (intentHits.length === 0) continue;
       const product = findProductByKeywords(text);
-      if (!product) continue;
+      // Business-automation / financial-opportunity signals have no matching
+      // product by design. They are kept for the owner but never "actionable".
+      const category = thread.theme && thread.theme !== 'consumer_problems' ? thread.theme : null;
+      if (!product && !category) continue;
       const credibility = assessSource(thread);
       const confidence = Number(Math.min(1, 0.3 + 0.15 * intentHits.length + 0.1 * credibility.points).toFixed(2));
       opportunities.push({
@@ -127,11 +160,14 @@ export class IntelligenceWorker {
         sourceUrl: thread.url,
         sourcePostedAt: thread.createdAt ?? null,
         retrievedAt: now.toISOString(),
-        matchedProduct: { id: product.id, name: product.name },
+        matchedProduct: product ? { id: product.id, name: product.name } : null,
+        category,
+        source: thread.source ?? 'reddit',
+        attribution: thread.attribution ?? null,
         intentSignals: intentHits,
         sourceCredibility: credibility,
         confidence,
-        actionable: confidence >= 0.6 && credibility.level !== 'low',
+        actionable: Boolean(product) && confidence >= 0.6 && credibility.level !== 'low',
       });
     }
     return { opportunities: opportunities.sort((a, b) => b.confidence - a.confidence), duplicatesSkipped: duplicates, newFindingKeys: [...seen] };
@@ -148,9 +184,10 @@ export class IntelligenceWorker {
       assignment,
       fn: async (input) => {
         const now = new Date();
-        const threads = input.threads ?? await this.redditClient.scan(input.subreddits ?? Object.values(PILLAR_SUBREDDITS).flat());
+        const fetched = input.threads ? { threads: input.threads, sourceReport: [{ adapter: 'fixture', status: 'ok', items: input.threads.length }] } : await this.fetchThreads(input);
+        const threads = fetched.threads;
         const mode = input.mode ?? 'both';
-        const result = { scannedThreads: threads.length, retrievedAt: now.toISOString() };
+        const result = { scannedThreads: threads.length, retrievedAt: now.toISOString(), sourceReport: fetched.sourceReport };
         if (mode !== 'problem') Object.assign(result, this.hunt(threads, { knownFindingKeys: input.knownFindingKeys, now }));
         if (mode !== 'opportunity') {
           result.problems = await this.run({ previousFrequencies: input.previousFrequencies, threads });
@@ -162,6 +199,7 @@ export class IntelligenceWorker {
       verify: (r) => [
         { check: 'every opportunity has a source link and timestamps', passed: (r.opportunities ?? []).every((o) => o.sourceUrl && o.retrievedAt) },
         { check: 'every opportunity has a confidence in 0..1', passed: (r.opportunities ?? []).every((o) => o.confidence >= 0 && o.confidence <= 1) },
+        { check: 'at least one research source answered', passed: (r.sourceReport ?? []).some((s) => s.status === 'ok') },
         { check: 'no duplicate finding keys', passed: new Set((r.opportunities ?? []).map((o) => o.findingKey)).size === (r.opportunities ?? []).length },
       ],
     });
@@ -171,8 +209,7 @@ export class IntelligenceWorker {
    * @param {{ previousFrequencies?: Record<string, number>, threads?: object[] }} [options]
    */
   async run({ previousFrequencies = {}, threads: provided } = {}) {
-    const subreddits = Object.values(PILLAR_SUBREDDITS).flat();
-    const threads = provided ?? await this.redditClient.scan(subreddits);
+    const threads = provided ?? (await this.fetchThreads()).threads;
 
     const buckets = new Map(PROBLEM_SIGNATURES.map((sig) => [sig.id, []]));
     for (const thread of threads) {

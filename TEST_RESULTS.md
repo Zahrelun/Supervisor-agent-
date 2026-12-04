@@ -47,6 +47,22 @@ Not run: live Reddit/Notion/Zoho/Make; Make scenario 7296210; any restart, concu
 
 Not run, by instruction or lack of access: any Make scenario run (7296210 writes a Notion row and a Sheets row, so it is not a read-only check), Zoho draft creation, Buffer, Stripe, Anthropic API, a live read-only research scan.
 
+## 2026-12-04 Claude: Phase 3 research adapters (branch claude/worker-integration)
+
+| Check | Result |
+|---|---|
+| `npm test` | 76 tests, 76 pass, 0 fail (58 before, 18 new in `test/researchAdapters.test.js`). |
+| Mutation A: one adapter failure aborts the whole run | 5 failures (both fallback modes, all-fail case, two Intelligence worker tests). Reverted. |
+| Mutation B: ignore Stack Exchange `backoff` | 1 failure (backoff/quota test). Reverted. |
+| `bash scripts/check-no-secrets.sh` | clean |
+| Live read-only check, `node scripts/research-live-check.mjs`, one query per adapter, from the sandbox | **GitHub: OK**, 3 items, real response parsed (e.g. "Overnight test report 2026-12-04", github.com issue link), 641 ms. **CFPB, Federal Register, Hacker News, Stack Exchange, gov RSS: all failed with `network` / `ENOTFOUND`.** The sandbox cannot resolve those hosts. That is a sandbox restriction, not evidence about the sites. |
+| Combined run (merge) of all six, live | Returned 3 items from GitHub; per-source report listed five `failed` (network) and one `ok`. Real-world confirmation that one working source carries the run when the rest are unreachable. |
+| Zoho connection 12672151 (read-only) | Exists, attached to 7177018 `createDraft`, module validation `valid: true`. Live connection status is not exposed by the API, so not independently confirmed. Details in `docs/make-worker-map.md`. |
+
+What fixtures prove and do not prove: the adapter tests use responses shaped like each provider's documented format. Only GitHub's shape was confirmed against a live response. CFPB, Federal Register, HN and Stack Exchange parsers are unconfirmed against live data until the check is run on a machine that can reach them.
+
+Not run: any Make scenario, Zoho draft creation, sending, publishing, payments, paid APIs.
+
 ## KY independent verification
 
 _No entries yet. KY appends dated rows here: what was checked, how, result._
