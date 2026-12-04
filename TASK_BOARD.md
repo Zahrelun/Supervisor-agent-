@@ -1,6 +1,6 @@
 # TASK_BOARD
 
-Last updated: 2026-11-28 by Claude. Owner column shows who does the work. Status: Done, Next, Blocked.
+Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status: Done, Next, Blocked.
 
 ## Done
 
@@ -12,13 +12,23 @@ Last updated: 2026-11-28 by Claude. Owner column shows who does the work. Status
 | T-004 | Make scenario: Viral Content Engine | Claude | `make/viral-content-engine.blueprint.json`. Not run. |
 | T-005 | Shared repo set up with state files, ownership and secret guard | Claude | This commit |
 
+| CL-001 | Intelligence Worker: Opportunity Hunter, Problem Scanner, credibility, dedupe, timestamps, confidence | Claude | Commit fec2f60, tests in `test/workerContract.test.js` |
+| CL-002 | Lead Classifier: confidence, uncertain flag, recommendations | Claude | Commit fec2f60 |
+| CL-003 | Email Writer: draft-only, approval gate, Zoho draft payload | Claude | Commit fec2f60 |
+| CL-004 | Content Worker: source attribution, owner-review only, publishing disabled | Claude | Commit fec2f60 |
+| CL-005 | Fulfillment Worker: validation, duplicate guard, live-mode refusal | Claude | Commit fec2f60 |
+| CL-006 | Renewal Worker: read-only report with notification windows | Claude | Commit fec2f60 |
+
 ## Next (in priority order)
 
 | ID | Task | Owner | Depends on |
 |---|---|---|---|
 | T-010 | Review the repo against `Supervisor_Worker_Operations.md`. Write findings to `docs/reviews/`. | KY | none |
 | T-011 | Decide how the Task Log schema maps onto the engine: unified log, per-type logs, or both. Record in DECISIONS.md. | KY proposes, owner approves | T-010 |
-| T-012 | Add idempotency keys, attempt counting, duplicate blocking and a `controlled_failure_test` path to the engine | Claude | T-011 |
+| T-012 | Persistent task execution: idempotency keys, attempt counting, duplicate blocking, recovery, `controlled_failure_test`, unified Notion/Make logging. **Reassigned to Dotty** by the owner's 2026-12-04 assignment. Claude's part is done: workers expose `execute(assignment)` and return the envelope in `src/workers/contract.js`. Claude does not build a competing task store. | Dotty | T-011 |
+| T-022 | Endpoint security from KY's review: authenticate internal and form routes, require Stripe secret, body limit and schema validation, sanitized 500s, readiness endpoint. **Assigned to Codex.** | Codex | none |
+| T-023 | Call `worker.execute()` from the orchestrator through the execution layer, and mirror each envelope to the Task Log | Dotty | T-012 |
+| T-024 | Run Make scenario 7296210 once and correlate its execution ID to a Task Log row | KY / Dotty | T-012 |
 | T-013 | Write independent acceptance tests for T-012 before it is built | KY | T-011 |
 | T-014 | Write the seven agent instruction files in `docs/agents/` from the real code behavior. Sync to Drive only with owner approval. | Claude | none |
 | T-015 | Decide the interface-to-engine bridge: hosting, authentication, where secrets live | KY proposes, owner approves | none |

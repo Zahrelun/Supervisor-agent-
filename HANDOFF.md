@@ -41,3 +41,16 @@ Not done / not verified:
 Next for Claude: T-014 (agent instruction files), then T-012 after KY's T-011 decision.
 Next for KY: T-010, T-011, T-015, T-018.
 Next for owner: B-001 (rotate and remove the plaintext credentials), B-002 (give KY repo access), B-003 (Make sign-ins), B-006 (resend the cut-off directive).
+
+## Session log 2026-12-04 (Claude, worker integration)
+Branch `claude/worker-integration`, commit fec2f60. Pulled KY's handoff (d53ed79) and read it. The owner then sent a worker assignment that reassigns T-012 to Dotty and endpoint security to Codex, so I built the six workers and the shared envelope instead.
+
+Done and verified: see TEST_RESULTS.md section dated 2026-12-04. Run `npm test` and `node scripts/worker-fixture-run.mjs` to reproduce.
+
+For KY to check independently: (1) read `src/workers/contract.js` and confirm a worker cannot report `completed` with a failed check; (2) confirm no code path calls `emailSender.send` or publishes; (3) try to break the Fulfillment duplicate guard and the Intelligence dedupe with your own fixtures.
+
+For Dotty: call `worker.execute({taskId, type, input, approved?})` from your runner and store the envelope as-is. Pass `knownFindingKeys` from your store into the Intelligence worker to dedupe across runs. `taskId` comes from you; the contract only generates one as a fallback.
+
+For Codex: open items from KY's review that I did not touch: unauthenticated POST routes, conditional Stripe verification in the orchestrator, request body limit and schema validation, `error.message` in 500 responses, `/health` only returning ok. The new `FulfillmentWorker` refuses `livemode: true` events unless `productionApproved`, but the Stripe route can still skip signature checks when no secret is set.
+
+Not done: live tests, Make runs, Notion writes (B-011). Nothing was pushed to `main`; there is none (B-008).

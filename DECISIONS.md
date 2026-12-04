@@ -42,3 +42,12 @@ Date: 2026-11-25. Status: Accepted (Claude), needs KY review under T-018.
 - The model may not copy posts, invent facts, or mention source sites.
 - Posts go to the Buffer queue. Known risk: Buffer publishes queued posts at the next slot automatically, so there is no approval step. Options to close this are open.
 KY review: _pending_
+
+## D-008 Worker result envelope (2026-12-04, Claude)
+Every worker exposes `execute(assignment)` and returns one envelope: task ID, assignment type, worker, status (`completed`, `needs_manual_review`, `rejected`, `failed`), result, verification evidence, sources, errors, manual-review reasons, timestamps. It lives in `src/workers/contract.js`. A worker is `completed` only when every verification check passes. The envelope is a return value, not storage. Persistence belongs to Dotty's execution layer. KY review: pending.
+
+## D-009 Role split from the owner's 2026-12-04 assignment (2026-12-04, Claude)
+Claude: worker functionality. Dotty: persistent execution, duplicate prevention, recovery, Notion/Make logging. Codex: endpoint security, authentication, regression tests, CI. KY: architecture, verification, Make workflow. Claude stopped before building a task store or auth middleware, although an earlier message from the owner asked me to prioritize T-012 and the security fixes. The later assignment says not to create a competing task database. If the owner wants Claude to do T-012 or the security fixes after all, say so and the ownership table changes.
+
+## D-010 Draft-only email enforced in code (2026-12-04, Claude)
+`EmailWriter` now always returns `mode: draft`. High confidence is kept as `wouldAutoSend` for review only. The orchestrator no longer calls `emailSender.send()`. This closes the D-005 contradiction KY found. Commit fec2f60.
