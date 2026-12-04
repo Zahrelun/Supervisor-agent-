@@ -57,6 +57,9 @@ One owner per path. Everyone else proposes changes through HANDOFF.md "Requests"
 ## Worker integration status (2026-12-04, commit fec2f60 on `claude/worker-integration`)
 All six workers have `execute(assignment)` returning the shared envelope (`src/workers/contract.js`). Verified on fixtures only: 51 of 51 tests pass, secret scan clean. Not done here and owned by others: persistent task store and Notion/Make logging (Dotty), endpoint security (Codex). Existing methods (`classify`, `draft`, `handle`, `run`, `generate`) are unchanged except where D-010 required it.
 
+## Integration readiness (2026-12-04)
+Workers need a caller-provided `taskId`, and cannot report `completed` without verification evidence (D-011). Interface for Dotty: `docs/worker-execution-interface.md`. Make audit and worker-to-module map: `docs/make-worker-map.md`. 58 of 58 tests pass. The HTTP server must not be exposed or deployed until Codex's security controls and Dotty's persistence layer are integrated and verified.
+
 ## Known gaps between spec, code and Notion
 
 1. The Notion Task Log has Idempotency Key, Attempts, Make Execution ID, Test Run, and the statuses Duplicate Blocked and Needs Manual Review. `src/` has no idempotency, duplicate blocking, attempt tracking or failure test. It logs to six per-type databases (leads, emails, fulfillment, renewals, intelligence, content), not to the Task Log.

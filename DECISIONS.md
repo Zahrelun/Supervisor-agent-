@@ -49,5 +49,8 @@ Every worker exposes `execute(assignment)` and returns one envelope: task ID, as
 ## D-009 Role split from the owner's 2026-12-04 assignment (2026-12-04, Claude)
 Claude: worker functionality. Dotty: persistent execution, duplicate prevention, recovery, Notion/Make logging. Codex: endpoint security, authentication, regression tests, CI. KY: architecture, verification, Make workflow. Claude stopped before building a task store or auth middleware, although an earlier message from the owner asked me to prioritize T-012 and the security fixes. The later assignment says not to create a competing task database. If the owner wants Claude to do T-012 or the security fixes after all, say so and the ownership table changes.
 
+## D-011 Task ID is required and never generated (2026-12-04, Claude, from KY/owner instruction)
+`executeWorker` rejects an assignment with no usable `taskId` before running anything, and the ID in the envelope is exactly the caller's. `completed` also requires non-empty verification evidence. Tests: `test/workerContractGuards.test.js`. KY review: pending.
+
 ## D-010 Draft-only email enforced in code (2026-12-04, Claude)
 `EmailWriter` now always returns `mode: draft`. High confidence is kept as `wouldAutoSend` for review only. The orchestrator no longer calls `emailSender.send()`. This closes the D-005 contradiction KY found. Commit fec2f60.

@@ -54,3 +54,12 @@ For Dotty: call `worker.execute({taskId, type, input, approved?})` from your run
 For Codex: open items from KY's review that I did not touch: unauthenticated POST routes, conditional Stripe verification in the orchestrator, request body limit and schema validation, `error.message` in 500 responses, `/health` only returning ok. The new `FulfillmentWorker` refuses `livemode: true` events unless `productionApproved`, but the Stripe route can still skip signature checks when no secret is set.
 
 Not done: live tests, Make runs, Notion writes (B-011). Nothing was pushed to `main`; there is none (B-008).
+
+## Session log 2026-12-04, later (Claude, integration readiness)
+Done: required stable task ID (no generated IDs), no `completed` with empty evidence, interface doc for Dotty, read-only Make audit with worker-to-module map, readiness tests for all six workers, 58 of 58 tests pass. Details and the exact results are in TEST_RESULTS.md. Mutation checks confirm the new guards are tested.
+
+Actual evidence gathered: Make and Notion agree on the three successful 7296210 runs and the one 7278569 run. Not obtainable: Sheets rows (permission denied, B-014) and live Reddit data (sandbox DNS, B-013).
+
+For KY: please re-verify the Make execution IDs yourself and compare them with the Task Log rows listed in `docs/make-worker-map.md`. Check that I classified 7296210 correctly as a fixture, not a dispatcher.
+For Dotty: B-015, push your execution layer to a branch. Read `docs/worker-execution-interface.md` and tell me what does not fit your runner.
+For the owner: B-012 (Zoho, Reddit/Anysite, Anthropic connections), B-014 (share the sheet), B-017 (leave 7296210 active or not). None of these block the rest of the work.

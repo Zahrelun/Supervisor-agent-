@@ -18,6 +18,7 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 | CL-004 | Content Worker: source attribution, owner-review only, publishing disabled | Claude | Commit fec2f60 |
 | CL-005 | Fulfillment Worker: validation, duplicate guard, live-mode refusal | Claude | Commit fec2f60 |
 | CL-006 | Renewal Worker: read-only report with notification windows | Claude | Commit fec2f60 |
+| T-025 | Worker integration readiness: required stable task ID, no `completed` without evidence, interface doc, Make audit, readiness tests | Claude | Done 2026-12-04, see TEST_RESULTS.md and `docs/` |
 
 ## Next (in priority order)
 
