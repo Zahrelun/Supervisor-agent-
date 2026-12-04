@@ -20,7 +20,7 @@ export function reconcileControlledDelivery({ key, delivery, historyComplete, no
   if (!pageId || !Number.isFinite(since)) return no('INVALID_RESERVATION_OR_PAGE');
   // Match only runs Correlated by provider output, not by proximity in time.
   const candidates = runs.filter(run =>
-    run.scenarioId === CONTROLLED_SCENARIO_ID && uuid(run.notionId) === pageId &&
+    run.scenarioId === (delivery.scenario_id ?? CONTROLLED_SCENARIO_ID) && uuid(run.notionId) === pageId &&
     Date.parse(run.executedAt) >= since);
   if (candidates.length !== 1) return no('MAKE_RUN_NOT_UNIQUE');
   const run = candidates[0];

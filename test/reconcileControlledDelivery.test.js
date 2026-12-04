@@ -44,3 +44,11 @@ test('a mismatched sheet or non-test Notion page is rejected', () => {
   b.notionRows[0].testRun = false;
   assert.equal(reconcileControlledDelivery(b).reason,'NOTION_NOT_UNIQUE_OR_COMPLETE');
 });
+
+test('a reservation bound to canonical intake cannot match an older scenario', () => {
+  const a = input();
+  a.delivery.scenario_id = 7301455;
+  assert.equal(reconcileControlledDelivery(a).reason,'MAKE_RUN_NOT_UNIQUE');
+  a.runs[0].scenarioId = 7301455;
+  assert.equal(reconcileControlledDelivery(a).state,'Correlated');
+});

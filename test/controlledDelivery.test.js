@@ -41,3 +41,36 @@ test('failed fixture cannot request delivery', async t => {
   await runControlledAssignment({...task,mode:'permanent'});
   assert.throws(()=>access('reserve'),/Local verification/);
 });
+
+test('canonical intake can reserve only its fixed update-in-place scenario', async t => {
+  const {CANONICAL_INTAKE_TEST_ID,CANONICAL_INTAKE_TEST_KEY} = await import('../src/tasks/controlledDelivery.js');
+  const {task} = fixture(t);
+  const input = {...task,key:CANONICAL_INTAKE_TEST_KEY};
+  await runControlledAssignment(input);
+  const pass = controlledDelivery({...input,operation:'reserve',scenarioId:1});
+  assert.equal(pass.scenarioId,CANONICAL_INTAKE_TEST_ID);
+  assert.equal(pass.delivery.scenario_id,CANONICAL_INTAKE_TEST_ID);
+  const receipt = {...evidence,taskId:input.key};
+  controlledDelivery({...input,operation:'receipt',evidence:receipt});
+  assert.throws(()=>controlledDelivery({...input,operation:'verify',evidence:receipt}),/evidence/);
+  assert.equal(controlledDelivery({...input,operation:'verify',evidence:{...receipt,scenarioId:CANONICAL_INTAKE_TEST_ID}}).delivery.state,'Verified');
+  assert.equal(controlledDelivery({...input,operation:'reserve'}).allowed,false);
+});
+
+test('preexisting reservation receipts keep their original scenario and block redispatch', async t => {
+  const {DatabaseSync} = await import('node:sqlite');
+  const {task,access} = fixture(t);
+  await runControlledAssignment(task);
+  const db = new DatabaseSync(task.dbPath);
+  db.exec(`CREATE TABLE controlled_deliveries (
+    task_key TEXT PRIMARY KEY, state TEXT NOT NULL, reserved_at TEXT NOT NULL,
+    execution_id TEXT, executed_at TEXT, notion_id TEXT, sheet_row INTEGER, verified_at TEXT
+  ); INSERT INTO controlled_deliveries VALUES (
+    'delivery-fixture','Awaiting verification','2026-12-03T20:00:00Z',
+    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',NULL,NULL,NULL,NULL
+  );`);
+  db.close();
+  assert.equal(access('inspect').delivery.scenario_id,CONTROLLED_SCENARIO_ID);
+  assert.equal(access('inspect').delivery.execution_id,evidence.executionId);
+  assert.equal(access('reserve').allowed,false);
+});
