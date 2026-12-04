@@ -12,6 +12,7 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 | T-004 | Make scenario: Viral Content Engine | Claude | `make/viral-content-engine.blueprint.json`. Not run. |
 | T-005 | Shared repo set up with state files, ownership and secret guard | Claude | This commit |
 
+| T-028 | Wire interchangeable research into the engine; report provider health and verify durable opportunity dedupe | Codex | Authenticated loopback tests and SQLite restart regression |
 | CL-001 | Intelligence Worker: Opportunity Hunter, Problem Scanner, credibility, dedupe, timestamps, confidence | Claude | Commit fec2f60, tests in `test/workerContract.test.js` |
 | CL-002 | Lead Classifier: confidence, uncertain flag, recommendations | Claude | Commit fec2f60 |
 | CL-003 | Email Writer: draft-only, approval gate, Zoho draft payload | Claude | Commit fec2f60 |
@@ -29,7 +30,6 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 | T-012 | Persistent task execution: idempotency keys, attempt counting, duplicate blocking, recovery, `controlled_failure_test`, unified Notion/Make logging. **Reassigned to Dotty** by the owner's 2026-12-04 assignment. Claude's part is done: workers expose `execute(assignment)` and return the envelope in `src/workers/contract.js`. Claude does not build a competing task store. | Dotty | T-011 |
 | T-026 | Phase 3: interchangeable research adapters (CFPB, Federal Register, Hacker News, Stack Exchange, GitHub, gov RSS), fallback client, Intelligence worker integration, source terms evaluation | Claude | `docs/research-sources.md`, `test/researchAdapters.test.js`, TEST_RESULTS.md |
 | T-027 | Run `node scripts/research-live-check.mjs` on the Windows machine and record the output | Owner / KY | B-013 |
-| T-028 | Wire `createResearchClientFromEnv()` into the engine (`src/index.js`, orchestrator constructor) and drop the default Reddit client. Claude did not edit these files because Codex and Dotty own them. | Dotty / Codex | T-012, T-022 |
 | T-022 | Endpoint security from KY's review: authenticate internal and form routes, require Stripe secret, body limit and schema validation, sanitized 500s, readiness endpoint. **Assigned to Codex.** | Codex | none |
 | T-023 | Call `worker.execute()` from the orchestrator through the execution layer, and mirror each envelope to the Task Log | Dotty | T-012 |
 | T-024 | Run Make scenario 7296210 once and correlate its execution ID to a Task Log row | KY / Dotty | T-012 |

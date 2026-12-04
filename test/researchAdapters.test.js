@@ -171,6 +171,9 @@ test('Intelligence worker: every source down gives status failed, not an empty c
   const env = await new IntelligenceWorker({ researchClient: client }).execute({ taskId: 'RS-2', type: 'opportunity_scan', input: {} });
   assert.equal(env.status, 'failed');
   assert.equal(env.errors[0].code, 'all_sources_failed');
+  assert.equal(env.result.scannedThreads, 0);
+  assert.deepEqual(env.result.sourceReport.map(({ adapter, status, code }) => ({ adapter, status, code })),
+    [{ adapter: 'a', status: 'failed', code: 'network' }]);
 });
 
 test('official government sources rate medium credibility; an unknown https host does not', async () => {

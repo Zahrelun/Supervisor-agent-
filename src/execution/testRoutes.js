@@ -9,7 +9,7 @@ import { InMemoryCrm } from '../integrations/crm.js';
 export function testRoutes() {
   const lead=new LeadClassifier();
   const renewal=new RenewalWorker({crm:new InMemoryCrm()});
-  const intelligence=new IntelligenceWorker({redditClient:{scan:async()=>{ throw new Error('External research disabled in test mode'); }}});
+  const intelligence=new IntelligenceWorker({researchClient:{search:async()=>{ throw new Error('External research disabled in test mode'); }}});
   const content=new ContentWorker();
   const entry=(worker,fn)=>({worker,sideEffectFree:true,execute:fn});
   const scan=(type)=>entry(WORKER_IDS.INTELLIGENCE,a=>intelligence.execute({

@@ -62,7 +62,7 @@ npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 | POST   | `/webhooks/form`               | Lead-shaped trigger (form/tool)   |
 | POST   | `/webhooks/stripe`             | Stripe webhook (fulfillment)      |
 | POST   | `/internal/renewal-sweep`      | Scheduled renewal check           |
-| POST   | `/internal/intelligence-scan`  | Scheduled Reddit scan             |
+| POST   | `/internal/intelligence-scan`  | Scheduled research scan             |
 | POST   | `/internal/controlled-assignments` | Submit a batch of durable local fixtures |
 | GET    | `/internal/controlled-assignments/<key>` | Read local fixture status |
 | GET    | `/health`                      | Health check                      |
@@ -75,6 +75,7 @@ npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 | `SUPERVISOR_INTERNAL_TOKEN` | Separate bearer token for both `/internal/` routes. Use a different random value of at least 32 characters. |
 | `STRIPE_WEBHOOK_SECRET` | Required Stripe test webhook signing secret. The server verifies the exact body bytes and requires `livemode: false`. |
 | `SUPERVISOR_FIXTURE_DB_PATH` | Absolute path to Dotty's SQLite fixture ledger in an existing private directory. Enables the local queue. |
+| `SUPERVISOR_RESEARCH_MODE` | Set to `public` to enable outbound reads to the configured public API and RSS adapters. Default uses an empty local fixture. |
 | `PORT` | Loopback port (default `8787`). |
 
 Form and Stripe requests require `application/json` and are limited to 64 KiB.
@@ -82,7 +83,13 @@ The renewal sweep and intelligence scan accept authenticated POST requests with 
 Form and Stripe responses return a status only. Renewal responses return counts.
 `/health` reports process liveness.
 
-The HTTP runtime uses fixtures and ignores service credentials for Notion,
+The intelligence response contains a finding count and per-source health.
+Partial failure returns `degraded` (HTTP 200). Total failure returns
+`all_sources_failed` (HTTP 503). The secured runtime sends no provider
+credentials for public research. The persistent CLI deduplicates opportunities
+from supplied fixtures through Dotty's SQLite ledger.
+
+The HTTP runtime ignores service credentials for Notion,
 Anthropic and Resend. Worker emails are drafts. Live payment fulfillment and
 automatic publishing are blocked. External execution requires owner approval and
 integration with durable task tracking and an approved delivery flow.

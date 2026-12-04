@@ -170,7 +170,7 @@ export class IntelligenceWorker {
         actionable: Boolean(product) && confidence >= 0.6 && credibility.level !== 'low',
       });
     }
-    return { opportunities: opportunities.sort((a, b) => b.confidence - a.confidence), duplicatesSkipped: duplicates, newFindingKeys: [...seen] };
+    return { opportunities: opportunities.sort((a, b) => b.confidence - a.confidence), duplicatesSkipped: duplicates, newFindingKeys: opportunities.map(({ findingKey }) => findingKey) };
   }
 
   /**
@@ -178,13 +178,22 @@ export class IntelligenceWorker {
    * input: { mode?: 'opportunity'|'problem'|'both', threads?: Thread[] (fixtures), knownFindingKeys?, previousFrequencies? }
    * Without `threads`, performs a read-only scan through the configured redditClient.
    */
-  execute(assignment) {
-    return executeWorker({
+  async execute(assignment) {
+    let sourceFailure;
+    const envelope = await executeWorker({
       worker: WORKER_IDS.INTELLIGENCE,
       assignment,
       fn: async (input) => {
         const now = new Date();
-        const fetched = input.threads ? { threads: input.threads, sourceReport: [{ adapter: 'fixture', status: 'ok', items: input.threads.length }] } : await this.fetchThreads(input);
+        let fetched;
+        try {
+          fetched = input.threads
+            ? { threads: input.threads, sourceReport: [{ adapter: 'fixture', status: 'ok', items: input.threads.length }] }
+            : await this.fetchThreads(input);
+        } catch (error) {
+          if (error?.code === 'all_sources_failed') sourceFailure = error.report;
+          throw error;
+        }
         const threads = fetched.threads;
         const mode = input.mode ?? 'both';
         const result = { scannedThreads: threads.length, retrievedAt: now.toISOString(), sourceReport: fetched.sourceReport };
@@ -203,6 +212,8 @@ export class IntelligenceWorker {
         { check: 'no duplicate finding keys', passed: new Set((r.opportunities ?? []).map((o) => o.findingKey)).size === (r.opportunities ?? []).length },
       ],
     });
+    if (sourceFailure) envelope.result = { scannedThreads: 0, sourceReport: sourceFailure };
+    return envelope;
   }
 
   /**
@@ -244,7 +255,7 @@ export class IntelligenceWorker {
         productGap,
         matchedProduct: product ? { id: product.id, name: product.name } : null,
         recommendedAction: recommendAction(frequency, productGap),
-        sampleThreadUrls: matched.slice(0, 3).map((t) => t.url).filter(isRedditThreadUrl),
+        sampleThreadUrls: matched.slice(0, 3).map((t) => t.url).filter(this.researchClient ? isSafeResearchUrl : isRedditThreadUrl),
       });
     }
 

@@ -19,12 +19,13 @@ export class Orchestrator {
    * @param {{
    *   crm: import('../integrations/crm.js').InMemoryCrm,
    *   notionLogger: import('../integrations/notionLogger.js').InMemoryNotionLogger,
+   *   researchClient?: import('../integrations/research/researchClient.js').ResearchClient,
    *   redditClient?: import('../integrations/redditClient.js').InMemoryRedditClient,
    *   llmClient?: import('../integrations/llmClient.js').RuleBasedLLMClient,
    *   stripeWebhookSecret?: string,
    * }} deps
    */
-  constructor({ crm, notionLogger, redditClient, llmClient, stripeWebhookSecret }) {
+  constructor({ crm, notionLogger, researchClient, redditClient, llmClient, stripeWebhookSecret }) {
     this.crm = crm;
     this.notionLogger = notionLogger;
     this.stripeWebhookSecret = stripeWebhookSecret;
@@ -34,7 +35,8 @@ export class Orchestrator {
     this.emailWriter = new EmailWriter();
     this.fulfillmentWorker = new FulfillmentWorker({ crm });
     this.renewalWorker = new RenewalWorker({ crm });
-    this.intelligenceWorker = redditClient ? new IntelligenceWorker({ redditClient }) : null;
+    this.intelligenceWorker = researchClient || redditClient
+      ? new IntelligenceWorker({ researchClient, redditClient }) : null;
     this.contentWorker = new ContentWorker();
   }
 
@@ -122,12 +124,21 @@ export class Orchestrator {
 
   /** Scheduled trigger — weekly intelligence scan. */
   async runIntelligenceScan(options) {
-    if (!this.intelligenceWorker) {
-      throw new Error('Orchestrator was constructed without a redditClient; intelligence worker unavailable.');
+    if (!this.intelligenceWorker) throw new Error('Intelligence worker unavailable');
+    let fetched;
+    try {
+      fetched = await this.intelligenceWorker.fetchThreads(options);
+    } catch (error) {
+      if (error?.code !== 'all_sources_failed') throw error;
+      const result = { status: 'all_sources_failed', count: 0, sources: error.report };
+      await this.notionLogger.logIntelligence({ status: result.status, count: 0 });
+      return result;
     }
-    const findings = await this.intelligenceWorker.run(options);
-    await this.notionLogger.logIntelligence({ count: findings.length });
-    return findings;
+
+    const findings = await this.intelligenceWorker.run({ ...options, threads: fetched.threads });
+    const status = fetched.sourceReport.some((source) => source.status === 'failed') ? 'degraded' : 'ok';
+    await this.notionLogger.logIntelligence({ status, count: findings.length });
+    return { status, count: findings.length, findings, sources: fetched.sourceReport };
   }
 
   /** Manual/optional trigger — repurpose a finding or classifier summary into content. */

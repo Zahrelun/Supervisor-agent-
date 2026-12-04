@@ -227,11 +227,13 @@ export class ExecutionQueue {
     while(results.length<limit) {
       const next=await this.runNext();
       if(next) { results.push(next); continue; }
-      const due=this.db.prepare("SELECT MIN(ready_at) AS due FROM execution_tasks WHERE status='Routed' AND ready_at>?")
-        .get(this.now()).due;
+      const due=this.db.prepare(`SELECT MIN(q.ready_at) AS due FROM execution_tasks q
+        WHERE q.status IN ('Received','Routed')
+        AND (q.worker!='Intelligence' OR NOT EXISTS(
+          SELECT 1 FROM execution_tasks p WHERE p.worker='Intelligence' AND p.status='In Progress'))`).get().due;
       const remaining=deadline-Date.now();
       if(due===null||remaining<=0||due-this.now()>remaining) break;
-      await delay(Math.max(1,due-this.now()));
+      if (due>this.now()) await delay(due-this.now());
     }
     return results;
   }

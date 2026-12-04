@@ -95,3 +95,11 @@ See [integration QA and production readiness](docs/reviews/2026-12-04-codex-inte
 | 2026-12-04 | `590646a` | `node scripts/demo-unattended-queue.mjs` | 3 completed, 3 duplicate submissions held, 0 executions on restart. |
 
 See [unified persistence evidence](docs/reviews/2026-12-04-codex-unified-persistence.md) for the verified Notion rows, merge revisions and minimum continuous-operation setup.
+
+## T-028 research and draft-only integration
+
+- Claude `0256bbb` and Dotty `5f6ceba` were already present in the combined branch. The entry point and orchestrator now use the interchangeable research client. Runtime public reads require an explicit opt-in. Loopback tests used injected HTTP fixtures and verified unauthorized requests make no source calls, partial outage returns degraded, and total outage returns 503 with safe per-source evidence. Existing tests cover ordered fallback past errors and empty results.
+- Two fresh CLI work processes exercised the actual Intelligence worker against the same SQLite ledger. They ran different assignment keys with the same source. The first reported one opportunity. The second suppressed it as a duplicate. The HTTP problem scan reports source health and the persistent CLI handles opportunity deduplication.
+- Read-only Make inspection confirmed the inactive Lead Finder contains Zoho `createDraft` with fixed internal sender and recipient. The other inspected scenarios have no Zoho send step. The repository regression checks the module allowlist and fixed mail mapper. The durable queue rejects mail delivery assignments, and the worker can only build a draft payload. No live research requests, draft creations, sends or scenario changes were performed.
+- A combined run exposed a queue race when a retry became due between the empty claim and retry lookup. Changed the lookup to include already-due eligible work and added a deterministic advancing clock to the regression.
+- Final Node 24 runs of `npm test` and `node --test --test-isolation=none` each passed 127 tests with zero failures or skips. `node scripts/demo-unattended-queue.mjs` completed three fixtures and executed zero after restart. `bash scripts/check-no-secrets.sh` and `git diff --check` passed.

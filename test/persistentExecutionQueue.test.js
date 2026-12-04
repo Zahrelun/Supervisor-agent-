@@ -89,7 +89,8 @@ test('restart holds a possible external action for reconciliation and advances i
 });
 test('retryable worker errors back off and stop after three attempts with same task ID',async t=>{
   const ids=[];
-  const q=new ExecutionQueue({dbPath:setup(t),retryBaseMs:2,routes:{lead:route(async a=>{
+  let now = Date.now();
+  const q=new ExecutionQueue({dbPath:setup(t),retryBaseMs:2,now:()=>++now,routes:{lead:route(async a=>{
     ids.push(a.taskId);return {...answer(a),status:'failed',errors:[{code:'ETIMEDOUT',message:'synthetic transient error'}]};
   })}});t.after(()=>q.close());
   const {task}=q.enqueue(item('retry'));
@@ -155,4 +156,30 @@ test('combined queue and journal advances the same canonical page across process
   assert.equal(pages.get(id).properties.Status,'Completed');
   assert.deepEqual(await syncExecutionTaskLog(second,transport),[]);
   assert.equal(creates,1);assert.equal(updates,1);
+});
+
+test('real Intelligence worker findings deduplicate across separate queue processes', async (t) => {
+  const dbPath = setup(t);
+  const input = { threads: [{
+    title: 'How do I get an old eviction record removed from tenant screening?',
+    url: 'https://example.org/research/eviction-record',
+  }] };
+  await cli(dbPath, 'enqueue', [item('research-1', 'opportunity_scan', input)]);
+  const [first] = await cli(dbPath, 'work');
+  assert.equal(first.task.status, 'Completed');
+  assert.equal(first.task.result.opportunities.length, 1);
+  await cli(dbPath, 'enqueue', [item('research-2', 'opportunity_scan', input)]);
+  const [second] = await cli(dbPath, 'work');
+  assert.equal(second.task.status, 'Completed');
+  assert.equal(second.task.result.duplicatesSkipped, 1);
+  assert.deepEqual(second.task.result.opportunities, []);
+});
+
+test('the durable queue rejects all email and delivery action assignments', (t) => {
+  const queue = new ExecutionQueue({ dbPath: setup(t), routes: testRoutes() });
+  t.after(() => queue.close());
+  for (const type of ['email', 'email_draft', 'send_email', 'zoho-mail:createDraft', 'zoho-mail:sendEmail']) {
+    assert.throws(() => queue.enqueue({ ...item('mail', type), approved: true }), /Unapproved test assignment/);
+  }
+  assert.deepEqual(queue.list(), []);
 });

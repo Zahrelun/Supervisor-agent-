@@ -11,7 +11,7 @@ Make team: "My Team" (id 2270454), organization "U see it LLC".
 
 ## Connections each scenario needs (the owner signs in to these inside Make)
 
-- Lead Finder: Reddit, Google Sheets, Zoho Mail (admin@useeitllc.com). Claude's `simpleTextPrompt` needs no connection. Keep Zoho on `createDraft` for internal review.
+- Lead Finder: Reddit, Google Sheets, Zoho Mail (admin@useeitllc.com). Claude's `simpleTextPrompt` needs no connection. The blueprint fixes the action to Zoho `createDraft` and both addresses to the internal reviewer. OAuth authorization includes sending capability, so the module boundary is required. The regression suite rejects other Zoho actions and dynamic recipient or operation mapping. The engine has no Make mail dispatcher.
 - Viral Content Engine: Zoho Mail, Anysite and Google Sheets. The local blueprint omits the Buffer queue module. Map the spreadsheet to an owner-approved review destination before use.
 
 ## Rules

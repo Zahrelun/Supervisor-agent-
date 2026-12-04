@@ -63,7 +63,7 @@ test('HTTP authentication is scoped by route and fails closed without configurat
   assert.deepEqual(await post(url + renewal, undefined, auth), [
     200, { thirtyDayNotices: 0, finalNotices: 0, archived: 0 },
   ]);
-  assert.deepEqual(await post(url + intelligence, undefined, auth), [200, []]);
+  assert.deepEqual(await post(url + intelligence, undefined, auth), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0 }] }]);
   assert.equal((await post(url + intelligence, '{}', auth))[0], 400);
   assert.equal((await post(url + '/webhooks/form'))[0], 401);
   assert.equal((await post(empty + '/webhooks/form'))[0], 503);
@@ -137,7 +137,7 @@ test('provider configuration cannot bypass the draft-only email policy', async (
   assert.deepEqual(await post(url + '/webhooks/form', '{"fields":{"note":"LIHEAP denied over documentation"}}',
     formHeaders), [200, { status: 'email_draft' }]);
   assert.deepEqual(await post(url + '/internal/intelligence-scan', undefined,
-    { Authorization: 'Bearer ' + internalToken }), [200, []]);
+    { Authorization: 'Bearer ' + internalToken }), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0 }] }]);
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 
@@ -166,7 +166,51 @@ test('local Make blueprints expose only draft and review modules', async () => {
       if (step.module === 'anthropic-claude:simpleTextPrompt') {
         assert.match(step.mapper.prompt, /BEGIN UNTRUSTED INPUT.*END UNTRUSTED INPUT/s);
       }
+      if (step.module.startsWith('zoho-mail:')) {
+        assert.deepEqual(Object.keys(step.mapper).sort(), step.module === 'zoho-mail:createDraft'
+          ? ['content', 'fromAddress', 'mailFormat', 'subject', 'toAddress'] : []);
+        if (step.module === 'zoho-mail:createDraft') {
+          assert.equal(step.mapper.fromAddress, 'admin@useeitllc.com');
+          assert.deepEqual(step.mapper.toAddress, ['admin@useeitllc.com']);
+        }
+      }
       if (step.module === 'google-sheets:addRow') assert.equal(step.parameters.valueInputOption, 'RAW');
     }
   }
+});
+
+test('authorized public research uses alternate providers and exposes degraded and all-failed states', async (t) => {
+  const { createRuntime } = await import('../src/index.js');
+  const env = { ...config, SUPERVISOR_RESEARCH_MODE: 'public', GITHUB_TOKEN: 'fixture' };
+  const hosts = new Set();
+  let available = true;
+  const runtime = createRuntime(env, { fetchImpl: async (url, { headers }) => {
+    const host = new URL(url).hostname;
+    hosts.add(host);
+    assert.equal(headers.Authorization, undefined);
+    if (available && host.endsWith('federalregister.gov')) {
+      return new Response(JSON.stringify({ results: [{
+        document_number: 'test', title: 'Advice on tenant screening and eviction record',
+        html_url: 'https://www.federalregister.gov/d/test',
+      }] }));
+    }
+    return new Response('sensitive upstream error', { status: 503 });
+  } });
+  const url = await openServer(t, { env, runtime });
+  const route = url + '/internal/intelligence-scan';
+  const auth = { Authorization: 'Bearer ' + internalToken };
+  assert.equal((await post(route))[0], 401);
+  assert.equal(hosts.size, 0);
+  const [ok, degraded] = await post(route, undefined, auth);
+  assert.equal(ok, 200);
+  assert.equal(degraded.status, 'degraded');
+  assert.ok(degraded.sources.some((source) => source.status === 'ok'));
+  assert.ok(degraded.sources.some((source) => source.status === 'failed'));
+  assert.ok([...hosts].every((host) => !host.includes('reddit')));
+  available = false;
+  const [unavailable, failed] = await post(route, undefined, auth);
+  assert.equal(unavailable, 503);
+  assert.equal(failed.status, 'all_sources_failed');
+  assert.ok(failed.sources.length > 1 && failed.sources.every((source) => source.status === 'failed'));
+  assert.doesNotMatch(JSON.stringify(failed), /sensitive upstream error/);
 });

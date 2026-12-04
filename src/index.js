@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { Orchestrator } from './orchestrator/orchestrator.js';
 import { InMemoryCrm } from './integrations/crm.js';
 import { InMemoryNotionLogger } from './integrations/notionLogger.js';
-import { InMemoryRedditClient } from './integrations/redditClient.js';
+import { createResearchClientFromEnv, ResearchClient } from './integrations/research/researchClient.js';
 import { RequestError, parseJson, readJsonBytes, requireBearer, validateLead, isRecord } from './security/httpInput.js';
 
 import { createControlledQueue } from './tasks/controlledQueue.js';
@@ -35,12 +35,14 @@ function sendJson(res, statusCode, body, headers = {}) {
   res.end(JSON.stringify(body));
 }
 
-function createRuntime(env) {
-  // The HTTP service runs in isolation until approved, durable execution is integrated.
+export function createRuntime(env, { fetchImpl } = {}) {
+  // Outbound public research requires an explicit runtime opt-in.
   return new Orchestrator({
     crm: new InMemoryCrm(),
     notionLogger: new InMemoryNotionLogger(),
-    redditClient: new InMemoryRedditClient(),
+    researchClient: env.SUPERVISOR_RESEARCH_MODE === 'public'
+      ? createResearchClientFromEnv({}, { fetchImpl })
+      : new ResearchClient({ adapters: [{ name: 'fixture', search: async () => ({ items: [] }) }] }),
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
   });
 }
@@ -105,8 +107,13 @@ export function createSupervisorServer({ env = process.env, runtime = createRunt
             archived: result.archived.length,
           });
         }
-        const findings = await runtime.runIntelligenceScan();
-        return sendJson(res, 200, findings);
+        const scan = await runtime.runIntelligenceScan();
+        const status = scan.status === 'all_sources_failed' ? 503 : 200;
+        return sendJson(res, status, {
+          status: scan.status,
+          count: scan.count,
+          sources: scan.sources,
+        });
       }
 
       sendJson(res, 404, { error: 'not_found' }, { Connection: 'close' });
