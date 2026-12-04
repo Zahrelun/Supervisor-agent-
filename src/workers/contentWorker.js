@@ -1,3 +1,5 @@
+import { executeWorker, WORKER_IDS } from './contract.js';
+
 const FORMATS = ['youtube_script', 'podcast_outline', 'tiktok_caption', 'blog_post', 'product_description'];
 
 /**
@@ -60,12 +62,48 @@ export class ContentWorker {
         `Built for people dealing with: ${problem}. Plain-language steps, no jargon, no fluff. ${link}`,
     };
 
+    const sources = (source.sources ?? []).filter((s) => s?.url);
+    const attribution = sources.length
+      ? '\n\nSources:\n' + sources.map((s) => `- ${s.title ?? s.url} (${s.url})`).join('\n')
+      : '';
+
     return {
       format,
       pillar: source.pillar,
-      body: builders[format](),
+      body: builders[format]() + attribution,
+      sources,
+      // Owner-review only: this worker never publishes anything.
+      status: 'draft_for_owner_review',
+      publishing: 'disabled',
       generatedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Standard assignment entry point. input: { problem, pillar, link?, sources[], verified, formats? }.
+   * Only verified research with at least one source link becomes content.
+   */
+  execute(assignment) {
+    return executeWorker({
+      worker: WORKER_IDS.CONTENT,
+      assignment,
+      precheck: (a) => {
+        const i = a.input;
+        if (!i?.problem) return { status: 'rejected', reasons: ['input.problem is required'] };
+        if (i.verified !== true) return { status: 'needs_manual_review', reasons: ['research is not marked verified'] };
+        if (!(i.sources ?? []).some((s) => s?.url)) return { status: 'needs_manual_review', reasons: ['no source links to attribute'] };
+        return null;
+      },
+      fn: async (input) => {
+        const formats = input.formats ?? FORMATS;
+        return { result: { drafts: formats.map((f) => this.generate(input, f)) }, sources: input.sources };
+      },
+      verify: (r, input) => [
+        { check: 'every draft is owner-review only', passed: r.drafts.every((d) => d.status === 'draft_for_owner_review' && d.publishing === 'disabled') },
+        { check: 'every draft cites every source url', passed: r.drafts.every((d) => input.sources.every((s) => d.body.includes(s.url))) },
+        { check: 'one draft per requested format', passed: r.drafts.length === (input.formats ?? FORMATS).length },
+      ],
+    });
   }
 
   /** Generates every format for a given source in one pass. */

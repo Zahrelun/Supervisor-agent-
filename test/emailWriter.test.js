@@ -23,10 +23,11 @@ test('drafts an email under the 150-word limit with no greeting fluff', () => {
   assert.equal(draft.to, 'renter@example.com');
 });
 
-test('routes matched, non-overridden leads to auto-send once confidence clears the threshold', () => {
+test('high-confidence leads are flagged wouldAutoSend but stay draft-only (D-005)', () => {
   const writer = new EmailWriter();
   const draft = writer.draft(classifierOutput);
-  assert.equal(draft.mode, 'auto_send');
+  assert.equal(draft.mode, 'draft');
+  assert.equal(draft.wouldAutoSend, true);
 });
 
 test('falls back to draft mode when the pillar had to be overridden', () => {

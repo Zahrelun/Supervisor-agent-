@@ -1,4 +1,5 @@
 import { findProductById } from '../config/products.js';
+import { executeWorker, WORKER_IDS } from './contract.js';
 
 const THIRTY_DAY_WINDOW = 30;
 const FINAL_NOTICE_WINDOW = 7;
@@ -27,6 +28,67 @@ export class RenewalWorker {
       finalNotices: this.sendFinalNotices(now),
       archived: this.archiveLapsedLicenses(now),
     };
+  }
+
+  /**
+   * Read-only renewal report: every non-archived license with its notification
+   * window dates and the next action. Mutates nothing, sends nothing, charges nothing.
+   */
+  buildReport(now = new Date()) {
+    const DAY = 24 * 60 * 60 * 1000;
+    const items = this.crm.listLicenses()
+      .filter((l) => l.status === 'active' || l.status === 'lapsed')
+      .map((l) => {
+        const expires = new Date(l.expiresAt);
+        const daysToExpiry = Math.ceil((expires.getTime() - now.getTime()) / DAY);
+        const product = findProductById(l.productId);
+        let nextAction = 'none';
+        if (l.status === 'active' && daysToExpiry <= THIRTY_DAY_WINDOW && daysToExpiry >= 0) nextAction = 'draft_30_day_notice';
+        else if (daysToExpiry < 0 && daysToExpiry >= -FINAL_NOTICE_WINDOW) nextAction = 'draft_final_notice';
+        else if (l.status === 'lapsed') nextAction = 'archive_after_final_notice_window';
+        return {
+          licenseId: l.id,
+          productId: l.productId,
+          productName: product?.name ?? null,
+          status: l.status,
+          expiresAt: l.expiresAt,
+          daysToExpiry,
+          windows: {
+            thirtyDayNoticeFrom: new Date(expires.getTime() - THIRTY_DAY_WINDOW * DAY).toISOString(),
+            finalNoticeBy: new Date(expires.getTime() + FINAL_NOTICE_WINDOW * DAY).toISOString(),
+            archiveAfter: new Date(expires.getTime() + (FINAL_NOTICE_WINDOW + ARCHIVE_AFTER_FINAL_NOTICE_DAYS) * DAY).toISOString(),
+          },
+          nextAction,
+        };
+      })
+      .sort((a, b) => a.daysToExpiry - b.daysToExpiry);
+    return {
+      generatedAt: now.toISOString(),
+      total: items.length,
+      actionable: items.filter((i) => i.nextAction.startsWith('draft_')).length,
+      items,
+    };
+  }
+
+  /** Standard assignment entry point. input: { now?: ISO string }. Report only; never initiates payment. */
+  execute(assignment) {
+    return executeWorker({
+      worker: WORKER_IDS.RENEWAL,
+      assignment,
+      fn: async (input) => {
+        const before = { tx: this.crm.transactions.length, licenses: JSON.stringify(this.crm.listLicenses()) };
+        const result = this.buildReport(input.now ? new Date(input.now) : new Date());
+        return { result: { ...result, _before: before } };
+      },
+      verify: (r) => [
+        { check: 'report is read-only (CRM unchanged)', passed: JSON.stringify(this.crm.listLicenses()) === r._before.licenses },
+        { check: 'no transactions created', passed: this.crm.transactions.length === r._before.tx },
+        { check: 'items sorted by soonest expiry', passed: r.items.every((it, i) => i === 0 || r.items[i - 1].daysToExpiry <= it.daysToExpiry) },
+      ],
+    }).then((env) => {
+      if (env.result) delete env.result._before;
+      return env;
+    });
   }
 
   sendThirtyDayNotices(now) {

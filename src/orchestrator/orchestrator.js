@@ -101,7 +101,10 @@ export class Orchestrator {
           (!Number.isSafeInteger(event.amountCents) || event.amountCents < 0))) {
       return { status: 'invalid_payload' };
     }
-    const result = this.fulfillmentWorker.handle(event);
+    const envelope = await this.fulfillmentWorker.execute({
+      taskId: event.eventId, type: 'payment', input: event,
+    });
+    const result = envelope.result ?? { status: envelope.status };
     await this.notionLogger.logFulfillment({ type: event.type, status: result.status });
     return { status: result.status, result };
   }

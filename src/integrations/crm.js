@@ -57,6 +57,10 @@ export class InMemoryCrm {
   }
 
   /** Whether this email/product pair has already failed payment once before. */
+  hasTransaction(transactionId) {
+    return this.transactions.some((t) => t.transactionId === transactionId);
+  }
+
   hasPriorFailedAttempt(email, productId) {
     return this.failedPayments.some((f) => f.email === email && f.productId === productId);
   }
