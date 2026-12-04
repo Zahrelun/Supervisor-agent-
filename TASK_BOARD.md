@@ -52,3 +52,5 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 
 - Claude moves cards for its own work. KY moves cards for its own work. Disagreements go in DECISIONS.md.
 - A card is Done only when TEST_RESULTS.md has evidence for it or the card says why none applies.
+
+| T-029 | Research refinement: five finding classes, owner-review records, complaint anonymity, relevance and source priority, terms check, Codex handoff | Claude | Done 2026-12-04, see TEST_RESULTS.md and `docs/handoffs/codex-research-client-integration.md` |

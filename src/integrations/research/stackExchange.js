@@ -1,7 +1,9 @@
 import { getJson, SourceError, stripHtml, decodeEntities, daysAgo, selectQueries } from './http.js';
 
 /**
- * Stack Exchange API 2.3, search/advanced. Quota reported by secondary sources:
+ * OPT-IN ONLY (not in the default client): the official API Terms of Use
+ * could not be retrieved in full, so commercial-use and attribution rules are
+ * unverified. Stack Exchange API 2.3, search/advanced. Quota reported by secondary sources:
  * 300 requests/day/IP without a key, 10,000 with a free key (NOT verified
  * against official docs from this environment). The API's `backoff` field is
  * honored: calls made before the backoff expires fail locally as rate_limited
@@ -34,7 +36,7 @@ export class StackExchangeAdapter {
         if (Number.isFinite(data.quota_remaining)) this.quotaRemaining = data.quota_remaining;
         for (const it of data.items) {
           items.push({
-            id: `${site}:${it.question_id}`, source: this.name, kind: 'discussion', theme,
+            id: `${site}:${it.question_id}`, source: this.name, kind: 'discussion', theme, query: q,
             title: decodeEntities(it.title).slice(0, 200), body: stripHtml(it.body),
             url: it.link, createdAt: it.creation_date ? new Date(it.creation_date * 1000).toISOString() : null,
             score: it.score ?? 0, numComments: it.answer_count ?? 0,

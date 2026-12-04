@@ -3,6 +3,7 @@ import { findProductByKeywords } from '../config/products.js';
 import { createHash } from 'node:crypto';
 import { executeWorker, WORKER_IDS } from './contract.js';
 import { RESEARCH_QUERIES } from '../config/researchQueries.js';
+import { CATEGORIES, aggregateComplaints, buildOwnerReview } from './researchFindings.js';
 
 const ANGER_SIGNALS = ['furious', 'angry', 'unacceptable', 'scam', 'ridiculous', 'fed up'];
 const FEAR_SIGNALS = ['scared', 'terrified', 'losing my', 'about to be evicted', 'panic'];
@@ -45,7 +46,7 @@ const KNOWN_SUBREDDITS = new Set(Object.values(PILLAR_SUBREDDITS).flat().map((s)
 
 /** Stable key for a thread so the same source is never reported twice. */
 export function findingKey(thread) {
-  const basis = thread.url ?? `${thread.subreddit}:${thread.id}`;
+  const basis = thread.url ?? (thread.subreddit ? `${thread.subreddit}:${thread.id}` : `${thread.source}:${thread.id}`);
   return createHash('sha256').update(String(basis).toLowerCase()).digest('hex').slice(0, 24);
 }
 
@@ -66,7 +67,7 @@ function assessAdapterSource(thread) {
 }
 
 const OFFICIAL_SOURCES = new Set(['cfpb', 'federal_register', 'gov_rss']);
-const PUBLIC_PLATFORMS = new Set(['hackernews', 'stackexchange', 'github']);
+const PUBLIC_PLATFORMS = new Set(['hackernews', 'hackernews_algolia', 'stackexchange', 'github']);
 
 export function assessSource(thread) {
   if (thread.source) return assessAdapterSource(thread);
@@ -99,6 +100,23 @@ function recommendAction(frequency, productGap) {
 }
 
 /**
+ * Five finding classes. Nothing is discarded for failing to match an existing
+ * product: an unmatched opportunity becomes a new-business or financial
+ * review item, a regulatory/news item an emerging problem, and the rest are
+ * kept as informational. Legacy Reddit threads (no `source`) keep the old
+ * rule of needing intent plus a product match, and are counted if unmatched.
+ */
+function classifyCategory({ thread, intentHits, product }) {
+  if (!thread.source) return intentHits.length && product ? CATEGORIES.EXISTING : null;
+  if (product && intentHits.length) return CATEGORIES.EXISTING;
+  if (thread.kind === 'regulatory' || thread.kind === 'news') return CATEGORIES.EMERGING;
+  if (intentHits.length && thread.theme === 'financial_opportunities') return CATEGORIES.FINANCIAL;
+  if (intentHits.length && (thread.theme === 'business_automation' || thread.theme === 'unmet_needs')) return CATEGORIES.NEW_BUSINESS;
+  if (intentHits.length) return CATEGORIES.NEW_BUSINESS;
+  return CATEGORIES.INFO;
+}
+
+/**
  * Worker 5: the research arm. Runs weekly, scans public forums, classifies
  * what it finds, and surfaces product gaps. It never decides what to
  * build — only what's happening and what's missing.
@@ -118,8 +136,8 @@ export class IntelligenceWorker {
   /** Returns { threads, sourceReport }. Throws if every source fails. */
   async fetchThreads({ queries, subreddits, limit } = {}) {
     if (this.researchClient) {
-      const { items, report } = await this.researchClient.search({ queries: queries ?? RESEARCH_QUERIES, limit });
-      return { threads: items, sourceReport: report };
+      const { items, report, queryTotals } = await this.researchClient.search({ queries: queries ?? RESEARCH_QUERIES, limit });
+      return { threads: items, sourceReport: report, queryTotals: queryTotals ?? [] };
     }
     const threads = await this.redditClient.scan(subreddits ?? Object.values(PILLAR_SUBREDDITS).flat());
     return { threads, sourceReport: [{ adapter: 'reddit', status: 'ok', items: threads.length }] };
@@ -136,39 +154,71 @@ export class IntelligenceWorker {
     const known = new Set(knownFindingKeys);
     const seen = new Set();
     const opportunities = [];
+    const informational = [];
     let duplicates = 0;
+    let complaintsExcluded = 0;
+    let unmatchedLegacy = 0;
     for (const thread of threads) {
+      // Consumer complaints are aggregate market intelligence only. They are
+      // never findings, leads, or persisted keys; see aggregateComplaints().
+      if (thread.kind === 'complaint') { complaintsExcluded += 1; continue; }
       const key = findingKey(thread);
       if (known.has(key) || seen.has(key)) { duplicates += 1; continue; }
       seen.add(key);
       const text = `${thread.title} ${thread.body ?? ''}`.toLowerCase();
       const intentHits = INTENT_SIGNALS.filter((s) => text.includes(s));
-      if (intentHits.length === 0) continue;
-      const product = findProductByKeywords(text);
-      // Business-automation / financial-opportunity signals have no matching
-      // product by design. They are kept for the owner but never "actionable".
-      const category = thread.theme && thread.theme !== 'consumer_problems' ? thread.theme : null;
-      if (!product && !category) continue;
+      const product = intentHits.length ? findProductByKeywords(text) : null;
       const credibility = assessSource(thread);
       const confidence = Number(Math.min(1, 0.3 + 0.15 * intentHits.length + 0.1 * credibility.points).toFixed(2));
-      opportunities.push({
+      const category = classifyCategory({ thread, intentHits, product });
+      if (!category) { unmatchedLegacy += 1; continue; }
+      const finding = {
         findingKey: key,
-        kind: 'opportunity',
+        kind: category === CATEGORIES.INFO ? 'informational' : 'opportunity',
+        category,
+        theme: thread.theme ?? null,
+        query: thread.query ?? null,
         title: String(thread.title).slice(0, 200),
         sourceUrl: thread.url,
         sourcePostedAt: thread.createdAt ?? null,
         retrievedAt: now.toISOString(),
         matchedProduct: product ? { id: product.id, name: product.name } : null,
-        category,
         source: thread.source ?? 'reddit',
+        sourceKind: thread.kind ?? null,
         attribution: thread.attribution ?? null,
+        score: thread.score ?? 0,
+        numComments: thread.numComments ?? 0,
         intentSignals: intentHits,
         sourceCredibility: credibility,
         confidence,
-        actionable: Boolean(product) && confidence >= 0.6 && credibility.level !== 'low',
-      });
+        // Only a matched existing product can be actionable. Everything else
+        // goes to the owner as a review item and is never auto-actionable.
+        actionable: category === CATEGORIES.EXISTING && confidence >= 0.6 && credibility.level !== 'low',
+      };
+      (category === CATEGORIES.INFO ? informational : opportunities).push(finding);
     }
-    return { opportunities: opportunities.sort((a, b) => b.confidence - a.confidence), duplicatesSkipped: duplicates, newFindingKeys: [...seen] };
+    opportunities.sort((a, b) => b.confidence - a.confidence);
+    const ownerReview = [
+      ...buildOwnerReview(opportunities, CATEGORIES.NEW_BUSINESS),
+      ...buildOwnerReview(opportunities, CATEGORIES.FINANCIAL),
+    ];
+    const countBy = (c) => opportunities.filter((o) => o.category === c).length;
+    return {
+      opportunities,
+      informational,
+      ownerReview,
+      categoryCounts: {
+        [CATEGORIES.EXISTING]: countBy(CATEGORIES.EXISTING),
+        [CATEGORIES.NEW_BUSINESS]: countBy(CATEGORIES.NEW_BUSINESS),
+        [CATEGORIES.FINANCIAL]: countBy(CATEGORIES.FINANCIAL),
+        [CATEGORIES.EMERGING]: countBy(CATEGORIES.EMERGING),
+        [CATEGORIES.INFO]: informational.length,
+      },
+      duplicatesSkipped: duplicates,
+      complaintsAggregatedOnly: complaintsExcluded,
+      unmatchedLegacyThreads: unmatchedLegacy,
+      newFindingKeys: [...seen],
+    };
   }
 
   /**
@@ -182,7 +232,7 @@ export class IntelligenceWorker {
       assignment,
       fn: async (input) => {
         const now = new Date();
-        const fetched = input.threads ? { threads: input.threads, sourceReport: [{ adapter: 'fixture', status: 'ok', items: input.threads.length }] } : await this.fetchThreads(input);
+        const fetched = input.threads ? { threads: input.threads, sourceReport: [{ adapter: 'fixture', status: 'ok', items: input.threads.length }], queryTotals: input.queryTotals ?? [] } : await this.fetchThreads(input);
         const threads = fetched.threads;
         const mode = input.mode ?? 'both';
         const result = { scannedThreads: threads.length, retrievedAt: now.toISOString(), sourceReport: fetched.sourceReport };
@@ -190,11 +240,21 @@ export class IntelligenceWorker {
         if (mode !== 'opportunity') {
           result.problems = await this.run({ previousFrequencies: input.previousFrequencies, threads });
         }
+        // Complaint aggregates and regulatory/news items form one emerging-problems list.
+        const aggregate = aggregateComplaints(threads.filter((t) => t.kind === 'complaint'), { queryTotals: fetched.queryTotals });
+        result.emergingProblems = [
+          ...aggregate.emergingProblems,
+          ...(result.opportunities ?? []).filter((o) => o.category === CATEGORIES.EMERGING),
+        ];
+        result.complaintPrivacy = { aggregatedOnly: true, suppressedGroups: aggregate.suppressedGroups, suppressedComplaints: aggregate.suppressedComplaints, minGroupSize: 3 };
         const sources = [...(result.opportunities ?? []).map((o) => ({ url: o.sourceUrl, title: o.title, retrievedAt: o.retrievedAt })),
           ...(result.problems ?? []).flatMap((p) => p.sampleThreadUrls.map((url) => ({ url, retrievedAt: now.toISOString() })))];
         return { result, sources, manualReview: threads.length === 0 ? ['scan returned no threads'] : [] };
       },
       verify: (r) => [
+        { check: 'every owner-review item has cost, barriers, demand, evidence and confidence', passed: (r.ownerReview ?? []).every((o) => o.estimatedStartupCost && o.barriersToEntry?.length && o.potentialDemand && o.supportingEvidence?.length && Number.isFinite(o.confidence)) },
+        { check: 'no individual complaint ids, narratives or links in output', passed: !/"complaint_id"|"narrative"|consumerfinance\.gov\/data-research\/consumer-complaints\/search/i.test(JSON.stringify(r)) && (r.emergingProblems ?? []).filter((e) => e.type === 'complaint_aggregate').every((e) => e.complaintsInSample >= r.complaintPrivacy.minGroupSize) },
+        { check: 'every scanned item is accounted for in a category, duplicate, complaint aggregate or legacy-unmatched count', passed: !r.categoryCounts || Object.values(r.categoryCounts).reduce((a, b) => a + b, 0) + r.duplicatesSkipped + r.complaintsAggregatedOnly + r.unmatchedLegacyThreads === r.scannedThreads },
         { check: 'every opportunity has a source link and timestamps', passed: (r.opportunities ?? []).every((o) => o.sourceUrl && o.retrievedAt) },
         { check: 'every opportunity has a confidence in 0..1', passed: (r.opportunities ?? []).every((o) => o.confidence >= 0 && o.confidence <= 1) },
         { check: 'at least one research source answered', passed: (r.sourceReport ?? []).some((s) => s.status === 'ok') },
@@ -207,7 +267,7 @@ export class IntelligenceWorker {
    * @param {{ previousFrequencies?: Record<string, number>, threads?: object[] }} [options]
    */
   async run({ previousFrequencies = {}, threads: provided } = {}) {
-    const threads = provided ?? (await this.fetchThreads()).threads;
+    const threads = (provided ?? (await this.fetchThreads()).threads).filter((t) => t.kind !== 'complaint');
 
     const buckets = new Map(PROBLEM_SIGNATURES.map((sig) => [sig.id, []]));
     for (const thread of threads) {
@@ -249,4 +309,4 @@ export class IntelligenceWorker {
   }
 }
 
-export { PROBLEM_SIGNATURES };
+export { PROBLEM_SIGNATURES, CATEGORIES };

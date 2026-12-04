@@ -3,7 +3,9 @@ import { getJson, SourceError, isoDate, daysAgo, stripHtml, selectQueries } from
 /**
  * Federal Register API v1. Official page: "No API keys are needed"; no rate
  * limit stated; pagination stops at the first 2,000 results (use date ranges).
- * Public-domain status of the content was not stated on the page read.
+ * Reuse verified: the OFR FAQ says no permission is needed to reproduce or
+ * republish Federal Register content (1 CFR 2.6) and GPO policy says U.S.
+ * Government works are not copyrighted.
  * Signals here are regulatory changes (emerging demand), not consumer posts.
  */
 export class FederalRegisterAdapter {
@@ -24,7 +26,7 @@ export class FederalRegisterAdapter {
       for (const d of data.results) {
         const agencies = (d.agencies ?? []).map((a) => a.name ?? a.raw_name).filter(Boolean).join(', ');
         items.push({
-          id: String(d.document_number), source: this.name, kind: 'regulatory', theme,
+          id: String(d.document_number), source: this.name, kind: 'regulatory', theme, query: q,
           title: stripHtml(d.title, 200), body: stripHtml(`${d.type ?? ''} ${agencies}. ${d.abstract ?? ''}`),
           url: d.html_url, createdAt: d.publication_date ? `${d.publication_date}T00:00:00.000Z` : null, score: 0, numComments: 0,
           attribution: 'Federal Register (federalregister.gov), Office of the Federal Register',

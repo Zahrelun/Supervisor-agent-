@@ -13,7 +13,7 @@ export class GitHubAdapter {
   constructor({ fetchImpl, token = null, lookbackDays = 30, maxQueries = 3, timeoutMs } = {}) {
     Object.assign(this, { fetchImpl, token, lookbackDays, maxQueries, timeoutMs });
     this.name = 'github';
-    this.themes = ['business_automation'];
+    this.themes = ['business_automation', 'unmet_needs'];
   }
 
   async search({ queries, limit = 10, now = new Date() }) {
@@ -26,7 +26,7 @@ export class GitHubAdapter {
       if (!Array.isArray(data?.items)) throw new SourceError('bad_response', 'unexpected response shape');
       for (const it of data.items) {
         items.push({
-          id: String(it.id), source: this.name, kind: 'repo_issue', theme,
+          id: String(it.id), source: this.name, kind: 'repo_issue', theme, query: q,
           title: stripHtml(it.title, 200), body: stripHtml(it.body ?? '', 1000),
           url: it.html_url, createdAt: it.created_at ?? null, score: it.reactions?.total_count ?? 0, numComments: it.comments ?? 0,
           attribution: 'GitHub issue (github.com); content belongs to its authors',

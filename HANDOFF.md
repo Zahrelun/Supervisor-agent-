@@ -72,3 +72,6 @@ Live evidence: only GitHub is reachable from the sandbox and it returned real da
 For KY: re-check the verified/secondary/not-verified labels in `docs/research-sources.md`, and review the Zoho scope finding (B-018).
 For the owner or whoever has the Windows machine: run `node scripts/research-live-check.mjs` and paste the output into TEST_RESULTS.md (T-027). That is the only way to confirm the four fixture-only parsers.
 For Dotty and Codex: T-028 wiring. `createResearchClientFromEnv()` is in `src/integrations/research/researchClient.js`. Pass it as `researchClient` to `IntelligenceWorker`. I did not touch `src/index.js` or the orchestrator.
+
+## Session log 2026-12-04, research refinement (Claude)
+Done: five finding classes, owner-review records, aggregate-only complaints, relevance and source priority, official-HN default adapter, opt-in Stack Exchange and Algolia, terms refresh, Codex handoff with a verified patch (`docs/handoffs/`). 85 of 85 tests pass. Open: T-027 live check on the Windows machine, T-028 wiring (Codex/Dotty), B-021 terms. Nothing activated or exposed.

@@ -3,7 +3,7 @@
 // Usage: node scripts/research-live-check.mjs
 import { CfpbAdapter } from '../src/integrations/research/cfpb.js';
 import { FederalRegisterAdapter } from '../src/integrations/research/federalRegister.js';
-import { HackerNewsAdapter } from '../src/integrations/research/hackerNews.js';
+import { HackerNewsAdapter } from '../src/integrations/research/hackerNewsOfficial.js';
 import { StackExchangeAdapter } from '../src/integrations/research/stackExchange.js';
 import { GitHubAdapter } from '../src/integrations/research/github.js';
 import { GovRssAdapter } from '../src/integrations/research/rss.js';

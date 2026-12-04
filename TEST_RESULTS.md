@@ -66,3 +66,14 @@ Not run: any Make scenario, Zoho draft creation, sending, publishing, payments, 
 ## KY independent verification
 
 _No entries yet. KY appends dated rows here: what was checked, how, result._
+
+## 2026-12-04, research intelligence refinement (Claude)
+| Check | Result |
+|---|---|
+| `npm test` | **85 of 85 pass** (9 new in `test/researchRefinement.test.js`, one existing test updated for the CFPB no-URL design) |
+| Mutation checks (each reverted, suite clean after) | Removing the complaint exclusion fails the anonymity test. Lowering the minimum group size to 1 fails 2 tests. Making every category actionable fails 2. Dropping informational items fails the five-class test. All four caught. |
+| `bash scripts/check-no-secrets.sh` | clean |
+| Relevance filter on live GitHub search | 40 items fetched across 4 queries, 0 kept after the title-hit rule; all 40 were unrelated issues. Shows noise removal only. Recall on true matches is covered by fixtures, not live data. An earlier 0.5-only rule kept 3 of 40 and at least two were still off-topic, which is why the title-hit rule was added. |
+| Live check from the sandbox | GitHub only reachable; every other host `ENOTFOUND` (sandbox restriction). CFPB, Federal Register, official HN and FTC parsing remain fixture-only (T-027). |
+| Codex wiring patch | `git apply --check` clean on this branch; applied in a temp copy, 85 of 85 pass. Not applied on this branch. |
+| Terms | CFPB parameters and CC0 license, Federal Register reuse (1 CFR 2.6) and HN official API verified. Stack Exchange and Algolia terms still not retrieved, so both are opt-in. |
