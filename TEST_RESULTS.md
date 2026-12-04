@@ -60,3 +60,12 @@ _No entries yet. KY appends dated rows here: what was checked, how, result._
 | 2026-12-04 | Credential guard | `bash scripts/check-no-secrets.sh` | Clean on the working tree. Isolated negative fixture rejected with no matching value in output. |
 
 See [Codex security and QA report](docs/reviews/2026-12-04-codex-security-and-qa.md) for the endpoint audit and integration dependencies.
+
+## Codex integration QA
+
+| Date | Revision | Command | Actual result |
+|---|---|---|---|
+| 2026-12-04 | `897e325` | `npm test` and `node --test --test-isolation=none` | 87 passed, 0 failed, 0 skipped on Node 24.22.3 in each run. |
+| 2026-12-04 | `897e325` | `node scripts/worker-fixture-run.mjs` | Six worker fixtures completed. Payment replay was detected. No email was sent and publishing was disabled. |
+
+See [integration QA and production readiness](docs/reviews/2026-12-04-codex-integration-qa.md) for the source revisions, measured lifecycle evidence and remaining gates.
