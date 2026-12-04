@@ -21,3 +21,13 @@ Evidence log. Newest first. If something is not listed as run, it was not run.
 ## KY independent verification
 
 _No entries yet. KY appends dated rows here: what was checked, how, result._
+
+## Codex security and QA
+
+| Date | What | Command | Result |
+|---|---|---|---|
+| 2026-12-04 | Baseline at `d53ed79` | `node --test --test-isolation=none` | 37 passed, 0 failed, 0 skipped on Node 24.22.3. |
+| 2026-12-04 | Security and regression at `b810085` | `npm test` and `node --test --test-isolation=none` | 44 passed, 0 failed, 0 skipped in each run. |
+| 2026-12-04 | Credential guard | `bash scripts/check-no-secrets.sh` | Clean on the working tree. Isolated negative fixture rejected with no matching value in output. |
+
+See [Codex security and QA report](docs/reviews/2026-12-04-codex-security-and-qa.md) for the endpoint audit and integration dependencies.
