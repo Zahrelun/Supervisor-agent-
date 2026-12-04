@@ -32,17 +32,25 @@ export class GovRssAdapter {
     const wanted = (queries ?? []).filter((q) => this.themes.includes(q.theme));
     const words = [...new Set(wanted.flatMap((q) => q.q.toLowerCase().split(/\W+/).filter((w) => w.length >= 4)))];
     const items = [];
+    const diagnostics = { feedsRead: 0, entriesParsed: 0, kept: 0 };
     let failures = 0;
     for (const feed of this.feeds) {
       let xml;
       try { xml = await getText(feed.url, { fetchImpl: this.fetchImpl, timeoutMs: this.timeoutMs, headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml' } }); }
       catch (error) { failures += 1; if (failures === this.feeds.length) throw error; continue; }
       if (!/<(rss|feed|rdf)/i.test(xml)) { failures += 1; if (failures === this.feeds.length) throw new SourceError('bad_response', 'not a feed'); continue; }
-      for (const e of parseFeed(xml).slice(0, limit)) {
+      diagnostics.feedsRead += 1;
+      const parsedEntries = parseFeed(xml);
+      diagnostics.entriesParsed += parsedEntries.length;
+      let keptInFeed = 0;
+      for (const e of parsedEntries) {
+        if (keptInFeed >= limit) break;
         const text = `${e.title} ${e.summary}`.toLowerCase();
         if (words.length && !words.some((w) => text.includes(w))) continue;
         const best = wanted.map((w) => ({ w, r: relevance({ title: e.title, body: e.summary }, w.q) })).sort((a, b) => b.r - a.r)[0];
         const parsed = e.date ? new Date(e.date) : null;
+        diagnostics.kept += 1;
+        keptInFeed += 1;
         items.push({
           id: e.link, source: this.name, kind: 'news', theme: best?.w.theme ?? 'consumer_problems', query: best?.w.q ?? null,
           title: e.title, body: e.summary, url: e.link, createdAt: parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null,
@@ -50,6 +58,6 @@ export class GovRssAdapter {
         });
       }
     }
-    return { items, skippedQueries: 0 };
+    return { items, skippedQueries: 0, diagnostics };
   }
 }

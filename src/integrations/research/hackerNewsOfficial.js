@@ -36,11 +36,14 @@ export class HackerNewsAdapter {
     if (wanted.length > 0 && failed === wanted.length) throw new SourceError('network', 'every item request failed', { transient: true });
 
     const items = [];
+    const diagnostics = { listed: ids.length, requested: wanted.length, fetched: stories.length, failedItems: failed, inWindow: 0, matched: 0 };
     for (const s of stories) {
       if (!s || s.deleted || s.dead || s.type !== 'story' || !(s.time >= cutoff)) continue;
+      diagnostics.inWindow += 1;
       const item = { title: stripHtml(s.title, 200), body: stripHtml(s.text ?? '') };
       const best = run.map((q) => ({ q, r: relevance(item, q.q) })).sort((a, b) => b.r - a.r)[0];
       if (!best || best.r < MIN_RELEVANCE) continue;
+      diagnostics.matched += 1;
       items.push({
         id: String(s.id), source: this.name, kind: 'discussion', theme: best.q.theme, query: best.q.q, ...item,
         url: `https://news.ycombinator.com/item?id=${s.id}`, createdAt: new Date(s.time * 1000).toISOString(),
@@ -48,6 +51,6 @@ export class HackerNewsAdapter {
         attribution: "Hacker News (news.ycombinator.com), official API; posts are the authors' own content",
       });
     }
-    return { items, skippedQueries: 0 };
+    return { items, skippedQueries: 0, diagnostics, sampleTitles: stories.slice(0, 3).map((x) => stripHtml(x.title ?? '', 80)) };
   }
 }

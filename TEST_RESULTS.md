@@ -77,3 +77,18 @@ _No entries yet. KY appends dated rows here: what was checked, how, result._
 | Live check from the sandbox | GitHub only reachable; every other host `ENOTFOUND` (sandbox restriction). CFPB, Federal Register, official HN and FTC parsing remain fixture-only (T-027). |
 | Codex wiring patch | `git apply --check` clean on this branch; applied in a temp copy, 85 of 85 pass. Not applied on this branch. |
 | Terms | CFPB parameters and CC0 license, Federal Register reuse (1 CFR 2.6) and HN official API verified. Stack Exchange and Algolia terms still not retrieved, so both are opt-in. |
+
+## 2026-12-04 ~03:37 CT, T-027 Windows live research check (reported by the owner; Claude did not run it)
+| Source | Items | Reading |
+|---|---|---|
+| CFPB | 0 | **Unexplained.** The query was 'debt collector' over a 60-day window, which should match many complaints. Not yet distinguishable between "API returned total 0" and "response parsed to nothing". |
+| Federal Register | 1 | Non-empty parse likely confirmed by this one item, but only its title/URL were reported. |
+| Hacker News (official) | 0 | Plausible: the adapter reads about 40 latest Ask HN stories and needs a 2-term, title-hit match to 'automate invoices'. Not proven. |
+| Stack Exchange (opt-in) | 0 | Plausible but unproven: money site only, 30-day window. |
+| GitHub | 3 | Parsing confirmed live (also in the sandbox). |
+| Government RSS | 0 | **Bug found by code review:** `limit` (3 in the check) was applied to the first entries read, before keyword filtering. Fixed, regression test added. |
+| Combined merge run | 1 | Consistent with the relevance filter dropping GitHub's 3 off-topic issues (the same filter measured in the sandbox) and keeping the Federal Register item, which is exempt from relevance. **Inferred, not observed**: the per-source `filteredIrrelevant` column was not in the owner's output. |
+No connection or DNS errors on any source. **Not yet marked fully operational:** only GitHub (and probably Federal Register) have confirmed non-empty parsing. CFPB, Hacker News, Stack Exchange and RSS have never produced a parsed live item.
+
+Changes made in response (commit follows): RSS limit fix; `diagnostics` returned by the official HN and RSS adapters (items listed, fetched, in window, matched; entries parsed, kept); `node scripts/research-live-check.mjs --probe` uses broad queries and a 10-year window so an empty result means a request or parsing problem, and exits non-zero if any adapter fails or returns nothing; the check now also prints CFPB's API-reported total and the per-source filtered-irrelevant count. Sandbox run of `--probe`: correctly reports 5 of 6 unreachable and exits non-zero; GitHub returns items. `npm test`: 86 of 86 pass.
+**Owner/KY action:** run `node scripts/research-live-check.mjs --probe` and then the normal check on the Windows machine and paste the full output including the diagnostics lines and table.

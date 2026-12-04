@@ -135,3 +135,13 @@ test('default research client has no opt-in sources; they enable only by explici
   const opt = names({ STACKEXCHANGE_ENABLED: '1', HN_ALGOLIA_ENABLED: '1' });
   assert.ok(opt.includes('stackexchange') && opt.includes('hackernews_algolia'));
 });
+
+test('RSS: the limit applies to matching items, not to the first entries read (regression: live run with limit 3 returned 0)', async () => {
+  const { GovRssAdapter } = await import('../src/integrations/research/rss.js');
+  const entry = (n, t) => `<item><title>${t}</title><link>https://www.ftc.gov/n/${n}</link><description>x</description></item>`;
+  const xml = `<rss><channel>${[1, 2, 3, 4, 5].map((n) => entry(n, 'Unrelated notice ' + n)).join('')}${entry(6, 'Debt collector sweep announced')}</channel></rss>`;
+  const a = new GovRssAdapter({ fetchImpl: recorder(() => ({ status: 200, ok: true, headers: { get: () => null }, text: async () => xml })), feeds: [{ name: 'f', url: 'https://www.ftc.gov/feeds/x.xml' }] });
+  const out = await a.search({ queries: [{ theme: 'consumer_problems', q: 'debt collector' }], limit: 3 });
+  assert.equal(out.items.length, 1);
+  assert.equal(out.diagnostics.entriesParsed, 6);
+});
