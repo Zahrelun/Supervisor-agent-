@@ -1,0 +1,59 @@
+diff --git a/src/index.js b/src/index.js
+index c0b6a2e..827e5b3 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -3,7 +3,7 @@ import { Orchestrator } from './orchestrator/orchestrator.js';
+ import { InMemoryCrm } from './integrations/crm.js';
+ import { createNotionLoggerFromEnv } from './integrations/notionLogger.js';
+ import { createLLMClientFromEnv } from './integrations/llmClient.js';
+-import { PublicRedditClient } from './integrations/redditClient.js';
++import { createResearchClientFromEnv } from './integrations/research/researchClient.js';
+ import { createEmailSenderFromEnv } from './integrations/emailSender.js';
+ 
+ const PORT = process.env.PORT ?? 8787;
+@@ -13,7 +13,7 @@ const orchestrator = new Orchestrator({
+   notionLogger: createNotionLoggerFromEnv(),
+   llmClient: createLLMClientFromEnv(),
+   emailSender: createEmailSenderFromEnv(),
+-  redditClient: new PublicRedditClient(),
++  researchClient: createResearchClientFromEnv(),
+   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
+ });
+ 
+diff --git a/src/orchestrator/orchestrator.js b/src/orchestrator/orchestrator.js
+index 217dd3e..ecca81c 100644
+--- a/src/orchestrator/orchestrator.js
++++ b/src/orchestrator/orchestrator.js
+@@ -19,12 +19,13 @@ export class Orchestrator {
+    *   crm: import('../integrations/crm.js').InMemoryCrm,
+    *   notionLogger: import('../integrations/notionLogger.js').InMemoryNotionLogger,
+    *   redditClient?: import('../integrations/redditClient.js').InMemoryRedditClient,
++   *   researchClient?: import('../integrations/research/researchClient.js').ResearchClient,
+    *   llmClient?: import('../integrations/llmClient.js').RuleBasedLLMClient,
+    *   emailSender?: import('../integrations/emailSender.js').LoggingEmailSender,
+    *   stripeWebhookSecret?: string,
+    * }} deps
+    */
+-  constructor({ crm, notionLogger, redditClient, llmClient, emailSender, stripeWebhookSecret }) {
++  constructor({ crm, notionLogger, redditClient, researchClient, llmClient, emailSender, stripeWebhookSecret }) {
+     this.crm = crm;
+     this.notionLogger = notionLogger;
+     this.emailSender = emailSender ?? new LoggingEmailSender();
+@@ -35,7 +36,7 @@ export class Orchestrator {
+     this.emailWriter = new EmailWriter();
+     this.fulfillmentWorker = new FulfillmentWorker({ crm });
+     this.renewalWorker = new RenewalWorker({ crm });
+-    this.intelligenceWorker = redditClient ? new IntelligenceWorker({ redditClient }) : null;
++    this.intelligenceWorker = redditClient || researchClient ? new IntelligenceWorker({ redditClient, researchClient }) : null;
+     this.contentWorker = new ContentWorker();
+   }
+ 
+@@ -94,7 +95,7 @@ export class Orchestrator {
+   /** Scheduled trigger — weekly intelligence scan. */
+   async runIntelligenceScan(options) {
+     if (!this.intelligenceWorker) {
+-      throw new Error('Orchestrator was constructed without a redditClient; intelligence worker unavailable.');
++      throw new Error('Orchestrator was constructed without a researchClient or redditClient; intelligence worker unavailable.');
+     }
+     const findings = await this.intelligenceWorker.run(options);
+     await this.notionLogger.logIntelligence(findings);

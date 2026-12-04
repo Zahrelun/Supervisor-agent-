@@ -63,7 +63,7 @@ test('HTTP authentication is scoped by route and fails closed without configurat
   assert.deepEqual(await post(url + renewal, undefined, auth), [
     200, { thirtyDayNotices: 0, finalNotices: 0, archived: 0 },
   ]);
-  assert.deepEqual(await post(url + intelligence, undefined, auth), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0 }] }]);
+  assert.deepEqual(await post(url + intelligence, undefined, auth), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0, skippedQueries: 0, filteredIrrelevant: 0 }] }]);
   assert.equal((await post(url + intelligence, '{}', auth))[0], 400);
   assert.equal((await post(url + '/webhooks/form'))[0], 401);
   assert.equal((await post(empty + '/webhooks/form'))[0], 503);
@@ -137,7 +137,7 @@ test('provider configuration cannot bypass the draft-only email policy', async (
   assert.deepEqual(await post(url + '/webhooks/form', '{"fields":{"note":"LIHEAP denied over documentation"}}',
     formHeaders), [200, { status: 'email_draft' }]);
   assert.deepEqual(await post(url + '/internal/intelligence-scan', undefined,
-    { Authorization: 'Bearer ' + internalToken }), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0 }] }]);
+    { Authorization: 'Bearer ' + internalToken }), [200, { status: 'ok', count: 0, sources: [{ adapter: 'fixture', status: 'ok', items: 0, skippedQueries: 0, filteredIrrelevant: 0 }] }]);
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 

@@ -29,7 +29,7 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 | T-011 | Decide how the Task Log schema maps onto the engine: unified log, per-type logs, or both. Record in DECISIONS.md. | KY proposes, owner approves | T-010 |
 | T-012 | Persistent task execution: idempotency keys, attempt counting, duplicate blocking, recovery, `controlled_failure_test`, unified Notion/Make logging. **Reassigned to Dotty** by the owner's 2026-12-04 assignment. Claude's part is done: workers expose `execute(assignment)` and return the envelope in `src/workers/contract.js`. Claude does not build a competing task store. | Dotty | T-011 |
 | T-026 | Phase 3: interchangeable research adapters (CFPB, Federal Register, Hacker News, Stack Exchange, GitHub, gov RSS), fallback client, Intelligence worker integration, source terms evaluation | Claude | `docs/research-sources.md`, `test/researchAdapters.test.js`, TEST_RESULTS.md |
-| T-027 | Run `node scripts/research-live-check.mjs` on the Windows machine and record the output | Owner / KY | B-013 |
+| T-027 | Live check on the Windows machine. Independent verification of 2d013aa: 85 of 85, all six OK. First run 2026-12-04: no connection errors, 4 of 6 sources returned 0 items (see TEST_RESULTS.md). Re-run with `--probe` and paste full output. | Owner / KY | B-013 |
 | T-022 | Endpoint security from KY's review: authenticate internal and form routes, require Stripe secret, body limit and schema validation, sanitized 500s, readiness endpoint. **Assigned to Codex.** | Codex | none |
 | T-023 | Call `worker.execute()` from the orchestrator through the execution layer, and mirror each envelope to the Task Log | Dotty | T-012 |
 | T-024 | Run Make scenario 7296210 once and correlate its execution ID to a Task Log row | KY / Dotty | T-012 |
@@ -52,3 +52,5 @@ Last updated: 2026-12-04 by Claude. Owner column shows who does the work. Status
 
 - Claude moves cards for its own work. KY moves cards for its own work. Disagreements go in DECISIONS.md.
 - A card is Done only when TEST_RESULTS.md has evidence for it or the card says why none applies.
+
+| T-029 | Research refinement: five finding classes, owner-review records, complaint anonymity, relevance and source priority, terms check, Codex handoff | Claude | Done 2026-12-04, see TEST_RESULTS.md and `docs/handoffs/codex-research-client-integration.md` |

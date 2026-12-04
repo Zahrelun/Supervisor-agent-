@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HackerNewsAdapter } from '../src/integrations/research/hackerNews.js';
+import { HackerNewsAlgoliaAdapter as HackerNewsAdapter } from '../src/integrations/research/hackerNews.js';
 import { StackExchangeAdapter } from '../src/integrations/research/stackExchange.js';
 import { CfpbAdapter } from '../src/integrations/research/cfpb.js';
 import { FederalRegisterAdapter } from '../src/integrations/research/federalRegister.js';
@@ -39,7 +39,15 @@ test('each adapter normalizes its documented response shape and hits only its do
     const it = items[0];
     assert.equal(it.source, adapter.name);
     assert.equal(it.kind, kind);
-    assert.ok(it.title && it.url.startsWith('https://') && it.attribution, adapter.name);
+    if (kind === 'complaint') {
+      // Anonymity by design: no link, no narrative, even though the fixture contains one.
+      assert.equal(it.url, null);
+      assert.equal(it.body, '');
+      assert.ok(!JSON.stringify(it).includes('collector keeps calling'), 'narrative must not be retained');
+      assert.ok(it.title && it.attribution);
+    } else {
+      assert.ok(it.title && it.url.startsWith('https://') && it.attribution, adapter.name);
+    }
     for (const c of adapter.fetchImpl.calls) assert.ok(c.url.includes(host), `${adapter.name} called ${c.url}`);
     assert.equal(adapter.fetchImpl.calls[0].opts.headers['User-Agent'].includes('supervisor-agent-research'), true);
   }
@@ -160,7 +168,9 @@ test('Intelligence worker: completes through the remaining source when one is do
   assert.equal(env.result.sourceReport.find((s) => s.adapter === 'cfpb').status, 'failed');
   assert.ok(env.verification.some((v) => v.check === 'at least one research source answered' && v.passed));
   const opp = env.result.opportunities[0];
-  assert.equal(opp.category, 'business_automation');
+  assert.equal(opp.category, 'new_business_opportunity');
+  assert.equal(opp.theme, 'business_automation');
+  assert.equal(env.result.ownerReview.length, 1, 'unmatched opportunity goes to owner review, not discarded');
   assert.equal(opp.matchedProduct, null);
   assert.equal(opp.actionable, false, 'no matching product: owner decides, never auto-actionable');
   assert.equal(opp.source, 'hackernews');
@@ -178,7 +188,7 @@ test('Intelligence worker: every source down gives status failed, not an empty c
 
 test('official government sources rate medium credibility; an unknown https host does not', async () => {
   const worker = new IntelligenceWorker({ researchClient: new ResearchClient({ adapters: [okAdapter('x', [])] }) });
-  const gov = await worker.execute({ taskId: 'RS-3', type: 'problem_scan', input: { mode: 'opportunity', threads: [item('https://www.consumerfinance.gov/c/1', { source: 'cfpb', kind: 'complaint', theme: 'consumer_problems', title: 'How do I fix a reversed payment? eviction record', body: 'need help with an eviction record', score: 0, numComments: 0 })] } });
+  const gov = await worker.execute({ taskId: 'RS-3', type: 'problem_scan', input: { mode: 'opportunity', threads: [item('https://www.consumerfinance.gov/c/1', { source: 'cfpb', kind: 'regulatory', theme: 'consumer_problems', title: 'How do I fix a reversed payment? eviction record', body: 'need help with an eviction record', score: 0, numComments: 0 })] } });
   assert.equal(gov.result.opportunities[0].sourceCredibility.level, 'medium');
   const unknown = await worker.execute({ taskId: 'RS-4', type: 'problem_scan', input: { mode: 'opportunity', threads: [item('https://random.example/a', { source: 'blogspam', score: 0, numComments: 0, createdAt: null })] } });
   assert.equal(unknown.result.opportunities[0].sourceCredibility.level, 'low');

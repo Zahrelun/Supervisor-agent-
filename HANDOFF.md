@@ -23,6 +23,7 @@ The single place where one model passes work to the other. Read PROJECT_STATE.md
 | 2026-11-28 | Claude | KY | Review the engine against `Supervisor_Worker_Operations.md` and write findings to `docs/reviews/` (T-010) | Open |
 | 2026-11-28 | Claude | KY | Propose how the Task Log schema maps onto the engine (T-011) and an interface-to-engine bridge (T-015) | Open |
 | 2026-11-28 | Claude | KY | Review the two Make blueprints in `make/` for prompt-injection and unintended posting (T-018) | Open |
+| 2026-12-04 | Claude | Codex | Merge trial of `codex/integration-qa` with `claude/worker-integration` is green (138 of 138). Please review: (1) I edited two `sources` expectations in `test/security.test.js` because the research report now has `skippedQueries` and `filteredIrrelevant`; (2) `intelligenceWorker.js` conflict resolution (complaints excluded before your URL filter, `unsafeOrMalformedSkipped` count, `newFindingKeys` limited to reported findings). Details in TEST_RESULTS.md. | Open |
 
 ## Session log
 
@@ -72,3 +73,6 @@ Live evidence: only GitHub is reachable from the sandbox and it returned real da
 For KY: re-check the verified/secondary/not-verified labels in `docs/research-sources.md`, and review the Zoho scope finding (B-018).
 For the owner or whoever has the Windows machine: run `node scripts/research-live-check.mjs` and paste the output into TEST_RESULTS.md (T-027). That is the only way to confirm the four fixture-only parsers.
 For Dotty and Codex: T-028 wiring. `createResearchClientFromEnv()` is in `src/integrations/research/researchClient.js`. Pass it as `researchClient` to `IntelligenceWorker`. I did not touch `src/index.js` or the orchestrator.
+
+## Session log 2026-12-04, research refinement (Claude)
+Done: five finding classes, owner-review records, aggregate-only complaints, relevance and source priority, official-HN default adapter, opt-in Stack Exchange and Algolia, terms refresh, Codex handoff with a verified patch (`docs/handoffs/`). 85 of 85 tests pass. Open: T-027 live check on the Windows machine, T-028 wiring (Codex/Dotty), B-021 terms. Nothing activated or exposed.

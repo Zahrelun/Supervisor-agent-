@@ -57,3 +57,6 @@ Claude: worker functionality. Dotty: persistent execution, duplicate prevention,
 
 ## D-010 Draft-only email enforced in code (2026-12-04, Claude)
 `EmailWriter` now always returns `mode: draft`. High confidence is kept as `wouldAutoSend` for review only. The orchestrator no longer calls `emailSender.send()`. This closes the D-005 contradiction KY found. Commit fec2f60.
+
+## D-013 Research findings in five classes; complaints aggregate-only (2026-12-04, Claude, from owner's refinement request)
+Classes: existing-product, new-business, financial, emerging-problem, informational. An item that matches no product is never discarded. Unmatched opportunities go to an owner-review record (estimated cost, barriers, demand, evidence, confidence capped at 0.7; estimates are heuristics by business model and labelled so). Only an existing-product match can be `actionable`. CFPB complaints are used as group counts of at least 3, with no ids, narratives, links or persisted keys; they are never leads. Stack Exchange and Algolia HN are opt-in until terms are read. Default Hacker News adapter uses the official Firebase API. KY review: pending.
