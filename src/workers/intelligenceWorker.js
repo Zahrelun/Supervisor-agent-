@@ -1,5 +1,7 @@
 import { PILLARS, PILLAR_SUBREDDITS, detectPillar } from '../config/pillars.js';
 import { findProductByKeywords } from '../config/products.js';
+import { createHash } from 'node:crypto';
+import { executeWorker, WORKER_IDS } from './contract.js';
 
 const ANGER_SIGNALS = ['furious', 'angry', 'unacceptable', 'scam', 'ridiculous', 'fed up'];
 const FEAR_SIGNALS = ['scared', 'terrified', 'losing my', 'about to be evicted', 'panic'];
@@ -36,6 +38,31 @@ const PROBLEM_SIGNATURES = [
   },
 ];
 
+// Buy/seek-help intent phrases used by the Opportunity Hunter.
+const INTENT_SIGNALS = ['how do i', 'how can i', 'need help', 'anyone know', 'where can i', 'what do i do', 'is there a template', 'looking for', 'help me', 'can someone explain'];
+const KNOWN_SUBREDDITS = new Set(Object.values(PILLAR_SUBREDDITS).flat().map((s) => s.toLowerCase()));
+
+/** Stable key for a thread so the same source is never reported twice. */
+export function findingKey(thread) {
+  const basis = thread.url ?? `${thread.subreddit}:${thread.id}`;
+  return createHash('sha256').update(String(basis).toLowerCase()).digest('hex').slice(0, 24);
+}
+
+/**
+ * Source credibility. Documented heuristic, not a truth oracle: a thread from
+ * a watched community with real engagement, a resolvable link and a timestamp
+ * is 'medium'; weaker evidence is 'low'. Nothing is 'high' without a human.
+ */
+export function assessSource(thread) {
+  const reasons = [];
+  let points = 0;
+  if (KNOWN_SUBREDDITS.has(String(thread.subreddit).toLowerCase())) { points += 1; reasons.push('watched community'); }
+  if (/^https:\/\/(www\.)?reddit\.com\//.test(thread.url ?? '')) { points += 1; reasons.push('resolvable permalink'); }
+  if ((thread.numComments ?? 0) >= 3 || (thread.score ?? 0) >= 10) { points += 1; reasons.push('engagement from other users'); }
+  if (thread.createdAt) { points += 1; reasons.push('has source timestamp'); }
+  return { level: points >= 3 ? 'medium' : 'low', points, reasons };
+}
+
 function classifySentiment(text) {
   const lower = text.toLowerCase();
   const scores = {
@@ -69,11 +96,81 @@ export class IntelligenceWorker {
   }
 
   /**
-   * @param {{ previousFrequencies?: Record<string, number> }} [options]
+   * Opportunity Hunter: finds threads where someone is actively seeking help
+   * that one of our products addresses. Dedupes within the batch and against
+   * `knownFindingKeys` (persisted by the execution layer, not here).
+   * Scraped text is treated strictly as data: it is matched, never executed
+   * or interpolated into instructions.
    */
-  async run({ previousFrequencies = {} } = {}) {
+  hunt(threads, { knownFindingKeys = [], now = new Date() } = {}) {
+    const known = new Set(knownFindingKeys);
+    const seen = new Set();
+    const opportunities = [];
+    let duplicates = 0;
+    for (const thread of threads) {
+      const key = findingKey(thread);
+      if (known.has(key) || seen.has(key)) { duplicates += 1; continue; }
+      seen.add(key);
+      const text = `${thread.title} ${thread.body ?? ''}`.toLowerCase();
+      const intentHits = INTENT_SIGNALS.filter((s) => text.includes(s));
+      if (intentHits.length === 0) continue;
+      const product = findProductByKeywords(text);
+      if (!product) continue;
+      const credibility = assessSource(thread);
+      const confidence = Number(Math.min(1, 0.3 + 0.15 * intentHits.length + 0.1 * credibility.points).toFixed(2));
+      opportunities.push({
+        findingKey: key,
+        kind: 'opportunity',
+        title: String(thread.title).slice(0, 200),
+        sourceUrl: thread.url,
+        sourcePostedAt: thread.createdAt ?? null,
+        retrievedAt: now.toISOString(),
+        matchedProduct: { id: product.id, name: product.name },
+        intentSignals: intentHits,
+        sourceCredibility: credibility,
+        confidence,
+        actionable: confidence >= 0.6 && credibility.level !== 'low',
+      });
+    }
+    return { opportunities: opportunities.sort((a, b) => b.confidence - a.confidence), duplicatesSkipped: duplicates, newFindingKeys: [...seen] };
+  }
+
+  /**
+   * Standard assignment entry point.
+   * input: { mode?: 'opportunity'|'problem'|'both', threads?: Thread[] (fixtures), knownFindingKeys?, previousFrequencies? }
+   * Without `threads`, performs a read-only scan through the configured redditClient.
+   */
+  execute(assignment) {
+    return executeWorker({
+      worker: WORKER_IDS.INTELLIGENCE,
+      assignment,
+      fn: async (input) => {
+        const now = new Date();
+        const threads = input.threads ?? await this.redditClient.scan(input.subreddits ?? Object.values(PILLAR_SUBREDDITS).flat());
+        const mode = input.mode ?? 'both';
+        const result = { scannedThreads: threads.length, retrievedAt: now.toISOString() };
+        if (mode !== 'problem') Object.assign(result, this.hunt(threads, { knownFindingKeys: input.knownFindingKeys, now }));
+        if (mode !== 'opportunity') {
+          result.problems = await this.run({ previousFrequencies: input.previousFrequencies, threads });
+        }
+        const sources = [...(result.opportunities ?? []).map((o) => ({ url: o.sourceUrl, title: o.title, retrievedAt: o.retrievedAt })),
+          ...(result.problems ?? []).flatMap((p) => p.sampleThreadUrls.map((url) => ({ url, retrievedAt: now.toISOString() })))];
+        return { result, sources, manualReview: threads.length === 0 ? ['scan returned no threads'] : [] };
+      },
+      verify: (r) => [
+        { check: 'every opportunity has a source link and timestamps', passed: (r.opportunities ?? []).every((o) => o.sourceUrl && o.retrievedAt) },
+        { check: 'every opportunity has a confidence in 0..1', passed: (r.opportunities ?? []).every((o) => o.confidence >= 0 && o.confidence <= 1) },
+        { check: 'no duplicate finding keys', passed: new Set((r.opportunities ?? []).map((o) => o.findingKey)).size === (r.opportunities ?? []).length },
+      ],
+    });
+  }
+
+  /**
+   * @param {{ previousFrequencies?: Record<string, number>, threads?: object[] }} [options]
+   */
+  async run({ previousFrequencies = {}, threads: provided } = {}) {
     const subreddits = Object.values(PILLAR_SUBREDDITS).flat();
-    const threads = await this.redditClient.scan(subreddits);
+    const threads = provided ?? await this.redditClient.scan(subreddits);
 
     const buckets = new Map(PROBLEM_SIGNATURES.map((sig) => [sig.id, []]));
     for (const thread of threads) {

@@ -37,6 +37,7 @@ export class PublicRedditClient {
       id: child.data.id,
       title: child.data.title,
       body: child.data.selftext ?? '',
+      createdAt: child.data.created_utc ? new Date(child.data.created_utc * 1000).toISOString() : null,
       score: child.data.score ?? 0,
       numComments: child.data.num_comments ?? 0,
       url: `https://reddit.com${child.data.permalink}`,

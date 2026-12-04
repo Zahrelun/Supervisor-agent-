@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { findProductById } from '../config/products.js';
+import { executeWorker, WORKER_IDS } from './contract.js';
 
 const LICENSE_TERM_MONTHS = 11;
 
@@ -23,8 +24,61 @@ export class FulfillmentWorker {
   /**
    * @param {{ crm: import('../integrations/crm.js').InMemoryCrm }} deps
    */
-  constructor({ crm }) {
+  constructor({ crm, productionApproved = false }) {
     this.crm = crm;
+    // Fixtures only until the owner approves production fulfillment.
+    this.productionApproved = productionApproved;
+  }
+
+  /** Validates payment + product data without touching the CRM. Returns a list of problems. */
+  validate(stripeEvent) {
+    const problems = [];
+    const product = findProductById(stripeEvent.productId);
+    if (!product) problems.push(`unknown product: ${stripeEvent.productId}`);
+    if (!stripeEvent.customerEmail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(stripeEvent.customerEmail)) problems.push('missing or invalid customer email');
+    if (!stripeEvent.transactionId) problems.push('missing transaction id');
+    if (product && stripeEvent.amountCents != null && stripeEvent.amountCents !== product.priceCents) {
+      problems.push(`amount ${stripeEvent.amountCents} does not match product price ${product.priceCents}`);
+    }
+    return problems;
+  }
+
+  /**
+   * Standard assignment entry point. input: a parsed Stripe-shaped event.
+   * Refuses live-mode events until productionApproved; never double-fulfills.
+   */
+  execute(assignment) {
+    return executeWorker({
+      worker: WORKER_IDS.FULFILLMENT,
+      assignment,
+      precheck: (a) => {
+        const e = a.input;
+        if (!e) return { status: 'rejected', reasons: ['input must be a payment event'] };
+        if (e.livemode === true && !this.productionApproved) {
+          return { status: 'rejected', reasons: ['live-mode payment refused: production fulfillment not approved'] };
+        }
+        if (e.status === 'succeeded') {
+          const problems = this.validate(e);
+          if (problems.length) return { status: 'needs_manual_review', reasons: problems };
+        }
+        return null;
+      },
+      fn: async (event) => {
+        const result = this.handle(event);
+        return { result, manualReview: result.flaggedForManualFollowUp ? ['repeat payment failure'] : [] };
+      },
+      verify: (r, event) => {
+        if (r.status === 'fulfilled') {
+          const license = this.crm.getLicense(`${event.customerEmail}:${event.productId}`);
+          return [
+            { check: 'license exists in CRM and is active', passed: license?.status === 'active' },
+            { check: 'access code issued', passed: /^[0-9A-F]{16}$/.test(r.accessCode ?? '') },
+            { check: 'exactly one transaction recorded for this payment', passed: this.crm.transactions.filter((t) => t.transactionId === event.transactionId).length === 1 },
+          ];
+        }
+        return [{ check: `non-fulfillment outcome is expected (${r.status})`, passed: ['declined', 'duplicate', 'ignored'].includes(r.status) }];
+      },
+    });
   }
 
   /**
@@ -35,6 +89,9 @@ export class FulfillmentWorker {
       return this.handleFailure(stripeEvent);
     }
     if (stripeEvent.status === 'succeeded') {
+      if (stripeEvent.transactionId && this.crm.hasTransaction?.(stripeEvent.transactionId)) {
+        return { status: 'duplicate', reason: 'payment already fulfilled', transactionId: stripeEvent.transactionId };
+      }
       return this.handleSuccess(stripeEvent);
     }
     return {

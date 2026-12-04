@@ -61,12 +61,8 @@ export class Orchestrator {
     const emailDraft = this.emailWriter.draft(classifierOutput);
     await this.notionLogger.logEmail(emailDraft);
 
-    if (emailDraft.mode !== 'auto_send') {
-      return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft };
-    }
-
-    const sendResult = await this.emailSender.send(emailDraft);
-    return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft, sendResult };
+    // Draft-only (D-005): the orchestrator never calls emailSender.send().
+    return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft };
   }
 
   /**

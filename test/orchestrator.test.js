@@ -17,7 +17,7 @@ function makeOrchestrator(overrides = {}) {
   });
 }
 
-test('a form lead flows supervisor -> classifier -> email writer -> sent, and logs each step', async () => {
+test('a form lead flows supervisor -> classifier -> email writer -> draft only, and logs each step', async () => {
   const orchestrator = makeOrchestrator();
 
   const result = await orchestrator.handleLead({
@@ -28,10 +28,10 @@ test('a form lead flows supervisor -> classifier -> email writer -> sent, and lo
     receivedAt: new Date().toISOString(),
   });
 
-  assert.equal(result.status, 'email_auto_send');
+  assert.equal(result.status, 'email_draft');
   assert.equal(result.emailDraft.to, 'renter@example.com');
-  assert.equal(result.sendResult.status, 'sent');
-  assert.equal(orchestrator.emailSender.sent.length, 1);
+  assert.equal(result.sendResult, undefined);
+  assert.equal(orchestrator.emailSender.sent.length, 0, 'draft-only policy: nothing is sent');
 
   const kinds = orchestrator.notionLogger.entries.map((e) => e.kind);
   assert.ok(kinds.includes('lead'));

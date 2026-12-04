@@ -50,6 +50,7 @@ export function parseStripeEvent(rawBody) {
 
   return {
     eventId: event.id,
+    livemode: event.livemode === true,
     type: event.type,
     status: succeeded ? 'succeeded' : failed ? 'failed' : 'unknown',
     productId: obj.metadata?.product_id ?? null,

@@ -1,4 +1,7 @@
+import { executeWorker, WORKER_IDS } from './contract.js';
+
 const MAX_WORDS = 150;
+export const DRAFT_FROM = 'admin@useeitllc.com';
 
 const EMAIL_TEMPLATES = {
   'liheap-doc-explainer': {
@@ -62,7 +65,11 @@ export class EmailWriter {
       : this.buildFallback({ tone, problem, product, link });
 
     const confidence = this.scoreConfidence({ product, pillarOverridden });
-    const mode = confidence >= this.autoSendConfidenceThreshold ? 'auto_send' : 'draft';
+    // Draft-only policy (D-005): nothing is ever sent automatically. High
+    // confidence is recorded as `wouldAutoSend` for the owner's review
+    // only; `mode` is always 'draft'.
+    const wouldAutoSend = confidence >= this.autoSendConfidenceThreshold;
+    const mode = 'draft';
 
     return {
       to,
@@ -70,9 +77,56 @@ export class EmailWriter {
       body: enforceWordLimit(body, MAX_WORDS),
       tone,
       mode,
+      wouldAutoSend,
       confidence,
       draftedAt: new Date().toISOString(),
     };
+  }
+
+  /**
+   * Pure builder for a Zoho Mail *draft* (never a send). Matches the Zoho
+   * createDraft shape used by the Make scenarios: fromAddress, toAddress,
+   * subject, content, mailFormat.
+   */
+  buildZohoDraft(draft, fromAddress = DRAFT_FROM) {
+    return {
+      fromAddress,
+      toAddress: [draft.to],
+      subject: draft.subject,
+      content: draft.body,
+      mailFormat: 'plaintext',
+      action: 'draft',
+    };
+  }
+
+  /** Standard assignment entry point. Requires approved:true and a classifier output as input. */
+  execute(assignment) {
+    return executeWorker({
+      worker: WORKER_IDS.EMAIL_WRITER,
+      assignment,
+      precheck: (a) => {
+        if (a.approved !== true) return { status: 'needs_manual_review', reasons: ['assignment is not approved'] };
+        if (!a.input?.rawLead) return { status: 'rejected', reasons: ['input must be classifier output'] };
+        if (a.input.nextAction && a.input.nextAction !== 'send_email') {
+          return { status: 'rejected', reasons: [`classifier next action is ${a.input.nextAction}, not send_email`] };
+        }
+        return null;
+      },
+      fn: async (classifierOutput) => {
+        const draft = this.draft(classifierOutput);
+        const zohoDraft = draft.to ? this.buildZohoDraft(draft) : null;
+        return {
+          result: { draft, zohoDraft, sent: false },
+          manualReview: draft.to ? [] : ['no recipient address on the lead'],
+        };
+      },
+      verify: (r) => [
+        { check: 'mode is draft', passed: r.draft.mode === 'draft' },
+        { check: 'nothing was sent', passed: r.sent === false },
+        { check: 'body within word limit', passed: r.draft.body.split(/\s+/).filter(Boolean).length <= MAX_WORDS + 1 },
+        { check: 'zoho payload is a draft from admin address', passed: !r.zohoDraft || (r.zohoDraft.action === 'draft' && r.zohoDraft.fromAddress === DRAFT_FROM) },
+      ],
+    });
   }
 
   buildFallback({ tone, problem, product, link }) {
