@@ -77,6 +77,8 @@ export class IntelligenceWorker {
 
     const buckets = new Map(PROBLEM_SIGNATURES.map((sig) => [sig.id, []]));
     for (const thread of threads) {
+      if (typeof thread?.title !== 'string' ||
+          (thread.body != null && typeof thread.body !== 'string')) continue;
       const text = `${thread.title} ${thread.body ?? ''}`.toLowerCase();
       for (const signature of PROBLEM_SIGNATURES) {
         if (signature.keywords.some((k) => text.includes(k))) {
@@ -107,7 +109,7 @@ export class IntelligenceWorker {
         productGap,
         matchedProduct: product ? { id: product.id, name: product.name } : null,
         recommendedAction: recommendAction(frequency, productGap),
-        sampleThreadUrls: matched.slice(0, 3).map((t) => t.url).filter(Boolean),
+        sampleThreadUrls: matched.slice(0, 3).map((t) => t.url).filter(isRedditThreadUrl),
       });
     }
 
@@ -116,3 +118,8 @@ export class IntelligenceWorker {
 }
 
 export { PROBLEM_SIGNATURES };
+
+function isRedditThreadUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) return false;
+  return /^https:\/\/(?:www\.)?reddit\.com\/r\/[a-z0-9_]+\/comments\/[a-z0-9]+(?:\/[a-z0-9_%-]+)*\/?$/i.test(value);
+}

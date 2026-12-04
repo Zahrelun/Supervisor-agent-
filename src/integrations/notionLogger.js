@@ -39,10 +39,10 @@ export class NotionRestLogger {
     this.databaseIds = databaseIds ?? {};
   }
 
-  async log(kind, payload) {
+  async log(kind) {
     const databaseId = this.databaseIds[kind];
     if (!databaseId) {
-      console.warn(`[NotionRestLogger] no database configured for "${kind}", skipping log`);
+      console.warn('Notion log destination unavailable');
       return null;
     }
 
@@ -60,22 +60,12 @@ export class NotionRestLogger {
             title: [{ text: { content: `${kind} — ${new Date().toISOString()}` } }],
           },
         },
-        children: [
-          {
-            object: 'block',
-            type: 'code',
-            code: {
-              language: 'json',
-              rich_text: [{ text: { content: JSON.stringify(payload, null, 2).slice(0, 2000) } }],
-            },
-          },
-        ],
+
       }),
     });
 
     if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`Notion log failed (${response.status}): ${body}`);
+      throw new Error(`Notion log failed (${response.status})`);
     }
     return response.json();
   }

@@ -6,7 +6,8 @@ import { RenewalWorker } from '../workers/renewalWorker.js';
 import { IntelligenceWorker } from '../workers/intelligenceWorker.js';
 import { ContentWorker } from '../workers/contentWorker.js';
 import { verifyStripeSignature, parseStripeEvent } from '../integrations/stripeWebhook.js';
-import { LoggingEmailSender } from '../integrations/emailSender.js';
+import { isEmail, isRecord, parseJson } from '../security/httpInput.js';
+import { findProductById } from '../config/products.js';
 
 /**
  * Wires every trigger (form submit, Stripe webhook, scheduled job) to the
@@ -20,14 +21,12 @@ export class Orchestrator {
    *   notionLogger: import('../integrations/notionLogger.js').InMemoryNotionLogger,
    *   redditClient?: import('../integrations/redditClient.js').InMemoryRedditClient,
    *   llmClient?: import('../integrations/llmClient.js').RuleBasedLLMClient,
-   *   emailSender?: import('../integrations/emailSender.js').LoggingEmailSender,
    *   stripeWebhookSecret?: string,
    * }} deps
    */
-  constructor({ crm, notionLogger, redditClient, llmClient, emailSender, stripeWebhookSecret }) {
+  constructor({ crm, notionLogger, redditClient, llmClient, stripeWebhookSecret }) {
     this.crm = crm;
     this.notionLogger = notionLogger;
-    this.emailSender = emailSender ?? new LoggingEmailSender();
     this.stripeWebhookSecret = stripeWebhookSecret;
 
     this.supervisor = new Supervisor();
@@ -45,28 +44,22 @@ export class Orchestrator {
    */
   async handleLead(rawLead) {
     const supervisorClassification = this.supervisor.classify(rawLead);
-    await this.notionLogger.logLead({ rawLead, supervisorClassification });
+    await this.notionLogger.logLead({ pillar: supervisorClassification.pillar, route: supervisorClassification.routeTo });
 
     if (supervisorClassification.routeTo === 'flag_for_manual_review') {
       return { status: 'flagged_for_manual_review', supervisorClassification };
     }
 
     const classifierOutput = await this.leadClassifier.classify(supervisorClassification);
-    await this.notionLogger.logLead({ rawLead, classifierOutput });
+    await this.notionLogger.logLead({ pillar: classifierOutput.pillar, action: classifierOutput.nextAction });
 
     if (classifierOutput.nextAction !== 'send_email') {
       return { status: classifierOutput.nextAction, classifierOutput };
     }
 
-    const emailDraft = this.emailWriter.draft(classifierOutput);
-    await this.notionLogger.logEmail(emailDraft);
-
-    if (emailDraft.mode !== 'auto_send') {
-      return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft };
-    }
-
-    const sendResult = await this.emailSender.send(emailDraft);
-    return { status: 'email_' + emailDraft.mode, classifierOutput, emailDraft, sendResult };
+    const emailDraft = { ...this.emailWriter.draft(classifierOutput), mode: 'draft' };
+    await this.notionLogger.logEmail({ mode: emailDraft.mode });
+    return { status: 'email_draft', classifierOutput, emailDraft };
   }
 
   /**
@@ -75,23 +68,52 @@ export class Orchestrator {
    * routes straight to the fulfillment worker.
    */
   async handleStripeWebhook({ rawBody, signatureHeader }) {
-    if (this.stripeWebhookSecret) {
-      const valid = verifyStripeSignature(rawBody, signatureHeader, this.stripeWebhookSecret);
-      if (!valid) {
-        return { status: 'invalid_signature' };
-      }
+    if (!this.stripeWebhookSecret?.trim()) return { status: 'stripe_unavailable' };
+    if (!verifyStripeSignature(rawBody, signatureHeader, this.stripeWebhookSecret)) {
+      return { status: 'invalid_signature' };
     }
 
-    const event = parseStripeEvent(rawBody);
+    let payload;
+    try {
+      payload = parseJson(typeof rawBody === 'string' ? Buffer.from(rawBody) : rawBody);
+    } catch {
+      return { status: 'invalid_payload' };
+    }
+    if (!isRecord(payload) || !isStripeId(payload.id, 'evt') ||
+        typeof payload.type !== 'string' || !/^[a-z_.]{1,100}$/.test(payload.type) ||
+        !isRecord(payload.data?.object)) {
+      return { status: 'invalid_payload' };
+    }
+    if (payload.livemode !== false || payload.data.object.livemode === true) {
+      return { status: 'live_event_blocked' };
+    }
+
+    const event = parseStripeEvent(payload);
+    if (event.status === 'unknown') return { status: 'ignored' };
+    if (payload.type === 'checkout.session.completed' &&
+        payload.data.object.payment_status !== 'paid') {
+      return { status: 'ignored' };
+    }
+
+    if (!isEmail(event.customerEmail) || typeof event.productId !== 'string' ||
+        !findProductById(event.productId) || !isStripeId(payload.data.object.id) ||
+        (event.status === 'succeeded' &&
+          (!Number.isSafeInteger(event.amountCents) || event.amountCents < 0))) {
+      return { status: 'invalid_payload' };
+    }
     const result = this.fulfillmentWorker.handle(event);
-    await this.notionLogger.logFulfillment({ event, result });
+    await this.notionLogger.logFulfillment({ type: event.type, status: result.status });
     return { status: result.status, result };
   }
 
   /** Scheduled trigger — monthly renewal sweep. */
   async runRenewalSweep(now = new Date()) {
     const result = this.renewalWorker.run(now);
-    await this.notionLogger.logRenewal(result);
+    await this.notionLogger.logRenewal({
+      thirtyDayNotices: result.thirtyDayNotices.length,
+      finalNotices: result.finalNotices.length,
+      archived: result.archived.length,
+    });
     return result;
   }
 
@@ -101,14 +123,19 @@ export class Orchestrator {
       throw new Error('Orchestrator was constructed without a redditClient; intelligence worker unavailable.');
     }
     const findings = await this.intelligenceWorker.run(options);
-    await this.notionLogger.logIntelligence(findings);
+    await this.notionLogger.logIntelligence({ count: findings.length });
     return findings;
   }
 
   /** Manual/optional trigger — repurpose a finding or classifier summary into content. */
   async runContentGeneration(source, format) {
     const piece = format ? this.contentWorker.generate(source, format) : this.contentWorker.generateAll(source);
-    await this.notionLogger.logContent(piece);
+    await this.notionLogger.logContent({ count: Array.isArray(piece) ? piece.length : 1 });
     return piece;
   }
+}
+
+function isStripeId(value, prefix) {
+  return typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{1,254}$/.test(value) &&
+    (!prefix || value.startsWith(prefix + '_'));
 }

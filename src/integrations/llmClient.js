@@ -38,8 +38,7 @@ export class AnthropicLLMClient {
     });
 
     if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`Anthropic completion failed (${response.status}): ${body}`);
+      throw new Error(`Anthropic completion failed (${response.status})`);
     }
 
     const data = await response.json();

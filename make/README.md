@@ -1,6 +1,6 @@
 # make/
 
-Exports of the Make.com scenarios built for this project. Blueprints here are reference copies with connection IDs replaced by placeholders. They contain no credentials.
+Reference blueprints for the Make.com scenarios built for this project. This branch contains local safety edits that require separate review before import. Blueprints here are reference copies with connection IDs replaced by placeholders. They contain no credentials.
 
 | File | Make scenario id | Schedule | State |
 |---|---|---|---|
@@ -11,8 +11,8 @@ Make team: "My Team" (id 2270454), organization "U see it LLC".
 
 ## Connections each scenario needs (the owner signs in to these inside Make)
 
-- Lead Finder: Reddit, Google Sheets, Zoho Mail (admin@useeitllc.com). Claude's `simpleTextPrompt` needs no connection.
-- Viral Content Engine: Zoho Mail, Anysite, Buffer (a Buffer connection already exists in the account), Google Sheets. Choose the Buffer profiles and the spreadsheet inside Make.
+- Lead Finder: Reddit, Google Sheets, Zoho Mail (admin@useeitllc.com). Claude's `simpleTextPrompt` needs no connection. Keep Zoho on `createDraft` for internal review.
+- Viral Content Engine: Zoho Mail, Anysite and Google Sheets. The local blueprint omits the Buffer queue module. Map the spreadsheet to an owner-approved review destination before use.
 
 ## Rules
 

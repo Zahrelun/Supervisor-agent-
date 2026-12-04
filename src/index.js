@@ -1,77 +1,93 @@
 import { createServer } from 'node:http';
 import { Orchestrator } from './orchestrator/orchestrator.js';
 import { InMemoryCrm } from './integrations/crm.js';
-import { createNotionLoggerFromEnv } from './integrations/notionLogger.js';
-import { createLLMClientFromEnv } from './integrations/llmClient.js';
-import { PublicRedditClient } from './integrations/redditClient.js';
-import { createEmailSenderFromEnv } from './integrations/emailSender.js';
+import { InMemoryNotionLogger } from './integrations/notionLogger.js';
+import { InMemoryRedditClient } from './integrations/redditClient.js';
+import { RequestError, parseJson, readJsonBytes, requireBearer, validateLead } from './security/httpInput.js';
 
-const PORT = process.env.PORT ?? 8787;
-
-const orchestrator = new Orchestrator({
-  crm: new InMemoryCrm(),
-  notionLogger: createNotionLoggerFromEnv(),
-  llmClient: createLLMClientFromEnv(),
-  emailSender: createEmailSenderFromEnv(),
-  redditClient: new PublicRedditClient(),
-  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
-});
-
-function readRawBody(req) {
-  return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', (chunk) => { data += chunk; });
-    req.on('end', () => resolve(data));
-    req.on('error', reject);
+function sendJson(res, statusCode, body, headers = {}) {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    ...headers,
   });
-}
-
-function sendJson(res, statusCode, body) {
-  res.writeHead(statusCode, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 }
 
-const server = createServer(async (req, res) => {
-  try {
-    if (req.method === 'POST' && req.url === '/webhooks/form') {
-      const rawBody = await readRawBody(req);
-      const rawLead = JSON.parse(rawBody);
-      const result = await orchestrator.handleLead(rawLead);
-      return sendJson(res, 200, result);
-    }
+function createRuntime(env) {
+  // The HTTP service runs in isolation until approved, durable execution is integrated.
+  return new Orchestrator({
+    crm: new InMemoryCrm(),
+    notionLogger: new InMemoryNotionLogger(),
+    redditClient: new InMemoryRedditClient(),
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
+  });
+}
 
-    if (req.method === 'POST' && req.url === '/webhooks/stripe') {
-      const rawBody = await readRawBody(req);
-      const signatureHeader = req.headers['stripe-signature'];
-      const result = await orchestrator.handleStripeWebhook({ rawBody, signatureHeader });
-      const statusCode = result.status === 'invalid_signature' ? 400 : 200;
-      return sendJson(res, statusCode, result);
-    }
+export function createSupervisorServer({ env = process.env, runtime = createRuntime(env) } = {}) {
+  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, async (req, res) => {
+    try {
+      if (req.method === 'GET' && req.url === '/health') {
+        return sendJson(res, 200, { status: 'ok' });
+      }
 
-    if (req.method === 'POST' && req.url === '/internal/renewal-sweep') {
-      const result = await orchestrator.runRenewalSweep();
-      return sendJson(res, 200, result);
-    }
+      if (req.method === 'POST' && req.url === '/webhooks/form') {
+        requireBearer(req, env.SUPERVISOR_FORM_TOKEN);
+        const lead = validateLead(parseJson(await readJsonBytes(req)));
+        const result = await runtime.handleLead(lead);
+        return sendJson(res, 200, { status: result.status });
+      }
 
-    if (req.method === 'POST' && req.url === '/internal/intelligence-scan') {
-      const result = await orchestrator.runIntelligenceScan();
-      return sendJson(res, 200, result);
-    }
+      if (req.method === 'POST' && req.url === '/webhooks/stripe') {
+        if (!runtime.stripeWebhookSecret?.trim()) {
+          throw new RequestError(503, 'stripe_unavailable');
+        }
+        const rawBody = await readJsonBytes(req);
+        const result = await runtime.handleStripeWebhook({
+          rawBody,
+          signatureHeader: req.headers['stripe-signature'],
+        });
+        const codes = { invalid_signature: 400, invalid_payload: 400, live_event_blocked: 403 };
+        return sendJson(res, codes[result.status] ?? 200, { status: result.status });
+      }
 
-    if (req.method === 'GET' && req.url === '/health') {
-      return sendJson(res, 200, { status: 'ok' });
-    }
+      if (req.method === 'POST' &&
+          ['/internal/renewal-sweep', '/internal/intelligence-scan'].includes(req.url)) {
+        requireBearer(req, env.SUPERVISOR_INTERNAL_TOKEN);
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0) {
+          throw new RequestError(400, 'unexpected_body');
+        }
+        if (req.url === '/internal/renewal-sweep') {
+          const result = await runtime.runRenewalSweep();
+          return sendJson(res, 200, {
+            thirtyDayNotices: result.thirtyDayNotices.length,
+            finalNotices: result.finalNotices.length,
+            archived: result.archived.length,
+          });
+        }
+        const findings = await runtime.runIntelligenceScan();
+        return sendJson(res, 200, findings);
+      }
 
-    sendJson(res, 404, { error: 'not_found' });
-  } catch (error) {
-    console.error(error);
-    sendJson(res, 500, { error: 'internal_error', message: error.message });
-  }
-});
+      sendJson(res, 404, { error: 'not_found' }, { Connection: 'close' });
+    } catch (error) {
+      if (error instanceof RequestError) {
+        const headers = error.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {};
+        return sendJson(res, error.status, { error: error.message }, { ...headers, Connection: 'close' });
+      }
+      console.error('Supervisor request failed');
+      sendJson(res, 500, { error: 'internal_error' }, { Connection: 'close' });
+    }
+  });
+}
+
+const orchestrator = createRuntime(process.env);
+const server = createSupervisorServer({ runtime: orchestrator });
+const PORT = Number(process.env.PORT ?? 8787);
 
 if (process.env.NODE_ENV !== 'test') {
-  server.listen(PORT, () => {
-    console.log(`Supervisor agent listening on :${PORT}`);
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log('Supervisor agent listening on loopback');
   });
 }
 

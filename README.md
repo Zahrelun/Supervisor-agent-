@@ -4,10 +4,8 @@ The operations engine behind Unbound Status: a supervisor that routes every
 incoming lead to the right specialized worker, six workers that each do one
 job, and a Notion layer that logs everything for audit and training.
 
-This repo is a working implementation of that architecture — not a demo. It
-runs with zero required external services (in-memory CRM, in-memory Notion
-logger, rule-based classification) and upgrades to real integrations
-(Notion, Stripe, Anthropic, Reddit) purely through environment variables.
+This repo contains the Supervisor, six workers and their service adapters.
+The HTTP runtime on this branch runs in fixture mode with in-memory storage.
 
 ## Architecture
 
@@ -47,15 +45,14 @@ SUPERVISOR (src/supervisor/supervisor.js)
 - **`runContentGeneration(source, format)`** — manual/optional. Repurposes an
   intelligence finding or classifier summary into a content piece.
 
-Every one of these logs its output via `notionLogger` (`src/integrations/notionLogger.js`),
-the system of record for what the workers did — distinct from the CRM, which
-manages customer relationships (`src/integrations/crm.js`).
+The orchestrator records worker status and counts through `notionLogger`.
+The HTTP runtime uses the in-memory logger and CRM for fixture runs.
 
 ## Running it
 
 ```bash
 npm test          # runs the full suite (node's built-in test runner, no deps)
-npm start          # starts the HTTP server on :8787 (or $PORT)
+npm start          # starts the fixture server on 127.0.0.1:8787 (or $PORT)
 ```
 
 ### HTTP endpoints (`src/index.js`)
@@ -68,15 +65,24 @@ npm start          # starts the HTTP server on :8787 (or $PORT)
 | POST   | `/internal/intelligence-scan`  | Scheduled Reddit scan             |
 | GET    | `/health`                      | Health check                      |
 
-### Configuration (all optional — everything has an in-memory/rule-based default)
+### HTTP configuration
 
 | Variable | Effect |
 |---|---|
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Lead Classifier uses Claude to phrase the problem in plain language instead of static templates. |
-| `NOTION_TOKEN`, `NOTION_DB_LEADS`, `NOTION_DB_EMAILS`, `NOTION_DB_FULFILLMENT`, `NOTION_DB_RENEWALS`, `NOTION_DB_INTELLIGENCE`, `NOTION_DB_CONTENT` | Logs go to real Notion databases instead of in-memory. |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Email Writer's `auto_send` drafts are actually sent via Resend instead of only logged. `RESEND_FROM_EMAIL` must be a verified sender/domain in your Resend account. |
-| `STRIPE_WEBHOOK_SECRET` | Enables signature verification on `/webhooks/stripe`. |
-| `PORT` | HTTP server port (default `8787`). |
+| `SUPERVISOR_FORM_TOKEN` | Bearer token for `/webhooks/form`. Use a random value of at least 32 characters. |
+| `SUPERVISOR_INTERNAL_TOKEN` | Separate bearer token for both `/internal/` routes. Use a different random value of at least 32 characters. |
+| `STRIPE_WEBHOOK_SECRET` | Required Stripe test webhook signing secret. The server verifies the exact body bytes and requires `livemode: false`. |
+| `PORT` | Loopback port (default `8787`). |
+
+Form and Stripe requests require `application/json` and are limited to 64 KiB.
+Scheduled endpoints accept authenticated POST requests with an empty body.
+Form and Stripe responses return a status only. Renewal responses return counts.
+`/health` reports process liveness.
+
+The HTTP runtime uses fixtures and ignores service credentials for Notion,
+Anthropic and Resend. Worker emails are drafts. Live payment fulfillment and
+automatic publishing are blocked. External execution requires owner approval and
+integration with durable task tracking and an approved delivery flow.
 
 ## What you never touch
 
@@ -106,7 +112,7 @@ src/
   integrations/
     crm.js                     in-memory CRM
     notionLogger.js            in-memory + real Notion REST logger
-    emailSender.js              logging/in-memory + real Resend sender
+    emailSender.js              draft-only adapter and in-memory test sender
     stripeWebhook.js           signature verification + event parsing
     redditClient.js            in-memory + public Reddit client
     llmClient.js               rule-based fallback + Anthropic client

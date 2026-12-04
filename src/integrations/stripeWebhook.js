@@ -6,35 +6,29 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * contains `t=<timestamp>,v1=<hmac>`, where the hmac is
  * HMAC-SHA256(secret, `${timestamp}.${rawBody}`) in hex.
  *
- * @param {string} rawBody - the exact, unparsed request body
+ * @param {string|Buffer} rawBody - the exact, unparsed request body
  * @param {string} signatureHeader - the Stripe-Signature header value
  * @param {string} secret - the webhook signing secret
  * @param {{ toleranceSeconds?: number, now?: number }} [options]
  * @returns {boolean}
  */
 export function verifyStripeSignature(rawBody, signatureHeader, secret, options = {}) {
-  if (!rawBody || !signatureHeader || !secret) return false;
+  if ((!Buffer.isBuffer(rawBody) && typeof rawBody !== 'string') ||
+      typeof signatureHeader !== 'string' || typeof secret !== 'string' || !secret.trim()) return false;
   const toleranceSeconds = options.toleranceSeconds ?? 300;
   const now = options.now ?? Math.floor(Date.now() / 1000);
 
-  const parts = Object.fromEntries(
-    signatureHeader.split(',').map((pair) => {
-      const [key, value] = pair.split('=');
-      return [key, value];
-    }),
-  );
+  const parts = signatureHeader.split(',').map((part) => part.trim());
+  const timestamps = parts.filter((part) => part.startsWith('t='));
+  if (timestamps.length !== 1 || !/^t=\d{1,16}$/.test(timestamps[0])) return false;
+  const timestamp = timestamps[0].slice(2);
+  if (!Number.isSafeInteger(Number(timestamp)) || Math.abs(now - Number(timestamp)) > toleranceSeconds) {
+    return false;
+  }
 
-  if (!parts.t || !parts.v1) return false;
-
-  const timestamp = Number(parts.t);
-  if (!Number.isFinite(timestamp) || Math.abs(now - timestamp) > toleranceSeconds) return false;
-
-  const expected = createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest('hex');
-  const expectedBuf = Buffer.from(expected, 'hex');
-  const actualBuf = Buffer.from(parts.v1, 'hex');
-  if (expectedBuf.length !== actualBuf.length) return false;
-
-  return timingSafeEqual(expectedBuf, actualBuf);
+  const expected = createHmac('sha256', secret).update(timestamp + '.').update(rawBody).digest();
+  return parts.some((part) => /^v1=[0-9a-f]{64}$/i.test(part) &&
+    timingSafeEqual(expected, Buffer.from(part.slice(3), 'hex')));
 }
 
 /**

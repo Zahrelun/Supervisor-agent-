@@ -26,7 +26,7 @@ fail=0
 
 # 1. Credential-shaped file names
 while IFS= read -r f; do
-  echo "FILE NAME looks like a credential file: $f"
+  echo 'A credential-shaped filename matched.'
   fail=1
 done < <(find . -path ./.git -prune -o -path ./node_modules -prune -o -type f \
   \( -name '.env' -o -name '.env.*' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' \
@@ -35,11 +35,15 @@ done < <(find . -path ./.git -prune -o -path ./node_modules -prune -o -type f \
 
 # 2. Credential-shaped content (this script is excluded so its own patterns do not match)
 for p in "${patterns[@]}"; do
-  hits=$(grep -RInE --exclude-dir=.git --exclude-dir=node_modules \
-           --exclude='check-no-secrets.sh' -e "$p" . 2>/dev/null)
+  hits=$(grep -RIlE --exclude-dir=.git --exclude-dir=node_modules \
+           --exclude='check-no-secrets.sh' -e "$p" .)
+  status=$?
+  if [ "$status" -gt 1 ]; then
+    echo 'check-no-secrets: unable to scan the working tree'
+    exit 2
+  fi
   if [ -n "$hits" ]; then
-    echo "PATTERN matched: $p"
-    echo "$hits" | cut -c1-140 | sed 's/^/  /'
+    echo 'A credential pattern matched in the working tree.'
     fail=1
   fi
 done
