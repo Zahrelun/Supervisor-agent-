@@ -152,11 +152,27 @@ test('integration: unsafe links are skipped and counted, complaints are counted 
     T('1', { theme: 'business_automation', title: 'Ask HN: is there a way to automate invoice reminders?' }),
     T('2', { theme: 'business_automation', title: 'Ask HN: is there a way to automate invoice reminders?', url: 'http://insecure.example/x' }),
     T('3', { theme: 'business_automation', title: 'Ask HN: is there a way to automate invoice reminders?', url: 'javascript:alert(1)' }),
+    null,
     complaint('z', 'Debt collection: X'),
   ];
   const env = await worker().execute({ taskId: 'R-9', type: 'research', input: { mode: 'opportunity', threads } });
   assert.equal(env.status, 'completed', JSON.stringify(env.manualReview));
-  assert.equal(env.result.unsafeOrMalformedSkipped, 2);
+  assert.equal(env.result.unsafeOrMalformedSkipped, 3);
   assert.equal(env.result.complaintsAggregatedOnly, 1);
   assert.equal(env.result.newFindingKeys.length, 1);
+});
+
+test('relevance filtering preserves fallback and a relevant copy of a duplicate URL', async () => {
+  const url = 'https://example.org/shared';
+  const first = { name: 'first', search: async () => ({ items: [
+    T('1', { url, query: 'automate invoices', title: 'Fix a typo in the README' }),
+  ] }) };
+  const second = { name: 'second', search: async () => ({ items: [
+    T('2', { url, query: 'automate invoices', title: 'Automate invoices' }),
+  ] }) };
+  for (const mode of ['first_success', 'merge']) {
+    const { items, report } = await new ResearchClient({ adapters: [first, second], mode }).search({ queries: [] });
+    assert.deepEqual(items.map(({ id }) => id), ['2']);
+    assert.equal(report.find(({ adapter }) => adapter === 'first').filteredIrrelevant, 1);
+  }
 });

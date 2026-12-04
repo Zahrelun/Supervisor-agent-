@@ -163,7 +163,7 @@ export class IntelligenceWorker {
     for (const thread of threads) {
       // Consumer complaints are aggregate market intelligence only. They are
       // never findings, leads, or persisted keys; see aggregateComplaints().
-      if (thread.kind === 'complaint') { complaintsExcluded += 1; continue; }
+      if (thread?.kind === 'complaint') { complaintsExcluded += 1; continue; }
       if (!isResearchThread(thread) || !isSafeResearchUrl(thread.url)) { unsafeSkipped += 1; continue; }
       const key = findingKey(thread);
       if (known.has(key) || seen.has(key)) { duplicates += 1; continue; }
@@ -255,7 +255,7 @@ export class IntelligenceWorker {
           result.problems = await this.run({ previousFrequencies: input.previousFrequencies, threads });
         }
         // Complaint aggregates and regulatory/news items form one emerging-problems list.
-        const aggregate = aggregateComplaints(threads.filter((t) => t.kind === 'complaint'), { queryTotals: fetched.queryTotals });
+        const aggregate = aggregateComplaints(threads.filter((t) => t?.kind === 'complaint'), { queryTotals: fetched.queryTotals });
         result.emergingProblems = [
           ...aggregate.emergingProblems,
           ...(result.opportunities ?? []).filter((o) => o.category === CATEGORIES.EMERGING),
@@ -283,7 +283,7 @@ export class IntelligenceWorker {
    * @param {{ previousFrequencies?: Record<string, number>, threads?: object[] }} [options]
    */
   async run({ previousFrequencies = {}, threads: provided } = {}) {
-    const threads = (provided ?? (await this.fetchThreads()).threads).filter((t) => t.kind !== 'complaint');
+    const threads = (provided ?? (await this.fetchThreads()).threads).filter((t) => t?.kind !== 'complaint');
 
     const buckets = new Map(PROBLEM_SIGNATURES.map((sig) => [sig.id, []]));
     for (const thread of threads) {

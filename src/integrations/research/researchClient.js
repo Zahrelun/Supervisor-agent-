@@ -40,14 +40,18 @@ export class ResearchClient {
     const report = [];
     const collected = [];
     const queryTotals = [];
-    const origin = new WeakMap();
     const ask = async (adapter) => {
       try {
         const out = await adapter.search({ queries, limit, now });
-        report.push({ adapter: adapter.name, status: 'ok', items: out.items.length, skippedQueries: out.skippedQueries ?? 0, filteredIrrelevant: 0 });
+        const items = out.items.flatMap((item) => {
+          if (RELEVANCE_EXEMPT_KINDS.has(item.kind) || !item.query) return [item];
+          const score = relevance(item, item.query);
+          return score >= this.minRelevance ? [{ ...item, relevance: score }] : [];
+        });
+        report.push({ adapter: adapter.name, status: 'ok', items: out.items.length,
+          skippedQueries: out.skippedQueries ?? 0, filteredIrrelevant: out.items.length - items.length });
         queryTotals.push(...(out.queryTotals ?? []));
-        for (const it of out.items) origin.set(it, adapter.name);
-        return out.items;
+        return items;
       } catch (error) {
         report.push({ adapter: adapter.name, status: 'failed', code: error.code ?? 'error', transient: error.transient ?? false, retryAfterMs: error.retryAfterMs ?? null });
         return null;
@@ -72,18 +76,14 @@ export class ResearchClient {
     }
 
     const seen = new Set();
-    const kept = [];
-    for (const item of collected) {
+    collected.sort((a, b) => (b.relevance ?? 0.8) - (a.relevance ?? 0.8) ||
+      this.rank(a) - this.rank(b) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const kept = collected.filter((item) => {
       const key = item.url ?? `${item.source}:${item.id}`;
-      if (seen.has(key)) continue;
+      if (seen.has(key)) return false;
       seen.add(key);
-      if (!RELEVANCE_EXEMPT_KINDS.has(item.kind) && item.query) {
-        item.relevance = relevance(item, item.query);
-        if (item.relevance < this.minRelevance) { const entry = report.find((r) => r.adapter === (origin.get(item) ?? item.source)); if (entry) entry.filteredIrrelevant += 1; continue; }
-      }
-      kept.push(item);
-    }
-    kept.sort((a, b) => (b.relevance ?? 0.8) - (a.relevance ?? 0.8) || this.rank(a) - this.rank(b) || String(b.createdAt).localeCompare(String(a.createdAt)));
+      return true;
+    });
     return { items: kept, report, queryTotals };
   }
 }
