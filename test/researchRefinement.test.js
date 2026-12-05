@@ -176,3 +176,57 @@ test('relevance filtering preserves fallback and a relevant copy of a duplicate 
     assert.equal(report.find(({ adapter }) => adapter === 'first').filteredIrrelevant, 1);
   }
 });
+
+test('CFPB aborts a stalled probe, exposes timeout, and falls through without retrying', async () => {
+  let calls = 0;
+  let aborted = false;
+  const cfpb = new CfpbAdapter({
+    timeoutMs: 25,
+    fetchImpl: async (_url, { signal }) => {
+      calls += 1;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          reject(signal.reason);
+        }, { once: true });
+      });
+    },
+  });
+  const alternative = { name: 'alternative', search: async () => ({ items: [
+    T('fallback', { title: 'Debt collector enforcement', query: 'debt collector' }),
+  ] }) };
+  const { items, report } = await new ResearchClient({
+    adapters: [cfpb, alternative], mode: 'first_success',
+  }).search({ queries: [{ theme: 'consumer_problems', q: 'debt collector' }], now: NOW });
+  assert.equal(calls, 1);
+  assert.equal(aborted, true);
+  assert.deepEqual(items.map(({ id }) => id), ['fallback']);
+  assert.deepEqual(report.find(({ adapter }) => adapter === 'cfpb'), {
+    adapter: 'cfpb', status: 'failed', code: 'timeout', transient: true, retryAfterMs: null,
+  });
+});
+
+test('government RSS and Atom retain relevant articles through the merged client', async () => {
+  const { GovRssAdapter } = await import('../src/integrations/research/rss.js');
+  const rss = `<rss><channel><item><title>Unrelated holiday closure</title><link>https://www.ftc.gov/holiday</link></item>
+    <item><title><![CDATA[Debt collector enforcement]]></title><link>https://www.ftc.gov/debt</link>
+    <description>FTC &amp; partners address deceptive notices.</description>
+    <pubDate>Wed, 02 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Debt collector rule</title>
+    <link rel="self" href="https://www.ftc.gov/atom/entry"/>
+    <link rel='alternate' href='https://www.ftc.gov/rule'/>
+    <summary>Consumer protection update</summary><updated>2026-12-03T10:00:00Z</updated></entry></feed>`;
+  const adapter = new GovRssAdapter({
+    feeds: [{ name: 'rss', url: 'https://www.ftc.gov/rss' }, { name: 'atom', url: 'https://www.ftc.gov/atom' }],
+    fetchImpl: async (url) => new Response(String(url).endsWith('/rss') ? rss : atom),
+  });
+  const queries = [{ theme: 'consumer_problems', q: 'debt collector' }];
+  const parsed = await adapter.search({ queries, limit: 1 });
+  assert.deepEqual(parsed.diagnostics, { feedsRead: 2, entriesParsed: 3, kept: 2 });
+  const { items } = await new ResearchClient({ adapters: [adapter] }).search({ queries, limit: 1 });
+  assert.deepEqual(items.map(({ url, createdAt }) => [url, createdAt]), [
+    ['https://www.ftc.gov/rule', '2026-12-03T10:00:00.000Z'],
+    ['https://www.ftc.gov/debt', '2026-12-02T10:00:00.000Z'],
+  ]);
+  assert.equal(items.find(({ url }) => url.endsWith('/debt')).body, 'FTC & partners address deceptive notices.');
+});

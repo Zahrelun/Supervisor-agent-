@@ -16,8 +16,13 @@ const tag = (xml, name) => {
 export function parseFeed(xml) {
   const blocks = [...xml.matchAll(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi)].map((m) => m[0]);
   return blocks.map((b) => {
-    const atomLink = b.match(/<link[^>]*href="([^"]+)"/i)?.[1];
-    return { title: stripHtml(tag(b, 'title'), 200), link: tag(b, 'link') || atomLink || '', summary: stripHtml(tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')), date: tag(b, 'pubDate') || tag(b, 'updated') || tag(b, 'published') };
+    const atomLinks = [...b.matchAll(/<link\b([^>]+)>/gi)].map(([, attrs]) => {
+      const attribute = (name) => attrs.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(["'])(.*?)\\1`, 'i'))?.[2];
+      return { href: attribute('href'), rel: attribute('rel') };
+    });
+    const atomLink = atomLinks.find(({ href, rel }) => href && rel === 'alternate') ??
+      atomLinks.find(({ href, rel }) => href && !rel);
+    return { title: stripHtml(tag(b, 'title'), 200), link: tag(b, 'link') || decodeEntities(atomLink?.href), summary: stripHtml(tag(b, 'description') || tag(b, 'summary') || tag(b, 'content')), date: tag(b, 'pubDate') || tag(b, 'updated') || tag(b, 'published') };
   });
 }
 

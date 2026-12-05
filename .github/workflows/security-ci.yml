@@ -10,7 +10,15 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '24'
+          - os: windows-latest
+            node: '26.14.0'
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -18,8 +26,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node }}
       - run: bash scripts/check-no-secrets.sh
+        shell: bash
+      - run: node --version
       - run: node --test --test-isolation=none
         env:
           NODE_ENV: test
