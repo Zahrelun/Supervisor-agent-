@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { backup, DatabaseSync } from 'node:sqlite';
+import { controlledDelivery, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
+import { runControlledAssignment } from '../src/tasks/controlledAssignment.js';
+import { restoreDeliveryGuard } from '../src/tasks/restoreDeliveryGuard.js';
+
+const key='RESTORE-GUARD-TEST-001';
+const notionId='98765555-1000-4678-aaaa-123456789abc';
+const executionId='c123456789ab4cdeafa9876543214321';
+const binding={notionId,scenarioId:CONTROLLED_SCENARIO_ID,sheetRow:11};
+const moduleUrl=new URL('../src/tasks/restoreDeliveryGuard.js',import.meta.url).href;
+const subprocess=(data)=>JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',
+  `import {restoreDeliveryGuard as guard} from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(guard(JSON.parse(process.argv[1]))));`,
+  JSON.stringify(data)],{encoding:'utf8'}));
+
+function fixture(t) {
+  const dir=mkdtempSync(join(tmpdir(),'supervisor-restore-guard-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+  for(const name of ['independent','ledger','snapshots']) mkdirSync(join(dir,name));
+  const dbPath=join(dir,'ledger','task.sqlite'), controlPath=join(dir,'independent','guard.sqlite');
+  const common={dbPath,controlPath,key,testRun:true,binding};
+  return {dir,dbPath,controlPath,common,call:(operation,extra={})=>restoreDeliveryGuard({...common,...extra,operation})};
+}
+const snapshot=async (given,dest)=>{
+  const db=new DatabaseSync(given,{readOnly:true});
+  try {await backup(db,dest);} finally {db.close();}
+  const check=new DatabaseSync(dest,{readOnly:true});
+  try {assert.equal(Object.values(check.prepare('PRAGMA integrity_check').get())[0],'ok');}
+  finally {check.close();}
+};
+function evidence() {
+  return {historyComplete:true,runs:[{taskId:key,...binding,executionId,executedAt:new Date().toISOString(),status:'success'}],
+    notionRows:[{taskId:key,pageId:notionId,executionId,testRun:true,status:'Completed'}],
+    sheetRows:[{taskId:key,notionId,rowNumber:11,testRun:true}]};
+}
+
+test('independent claim blocks duplicate even if a stale ledger has no reservation',async t=>{
+  const f=fixture(t);
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  assert.equal((await runControlledAssignment({...f.common,mode:'success'})).task.status,'Completed');
+  const old=join(f.dir,'snapshots','old.sqlite');
+  await snapshot(f.dbPath,old);
+  assert.equal(f.call('reserve').allowed,true);
+  rmSync(f.dbPath);await snapshot(old,f.dbPath);
+  const denied=subprocess({...f.common,operation:'reserve'});
+  assert.equal(denied.reason,'INDEPENDENT_DUPLICATE');
+  assert.equal(denied.allowed,false);
+});
+
+test('hold survives two stale restores and fresh processes; even exact review cannot authorize dispatch',async t=>{
+  const f=fixture(t);
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...f.common,mode:'success'});
+  const fresh='RESTORE-UNSPENT-001';
+  await runControlledAssignment({...f.common,key:fresh,mode:'success'});
+  controlledDelivery({...f.common,operation:'inspect'});
+  const old=join(f.dir,'snapshots','old.sqlite');
+  await snapshot(f.dbPath,old);
+  assert.equal(f.call('reserve').allowed,true);
+  const proof=evidence(), heldAt=f.call('hold').heldAt;
+  assert.ok(heldAt);
+  for(let i=0;i<2;i++){
+    rmSync(f.dbPath);await snapshot(old,f.dbPath);
+    assert.deepEqual(subprocess({...f.common,operation:'reserve'}),
+      {allowed:false,state:'Needs Manual Review',reason:'RESTORE_HOLD',heldAt});
+    assert.equal(subprocess({...f.common,key:fresh,operation:'reserve'}).reason,'RESTORE_HOLD');
+    const missing=f.call('review');assert.equal(missing.reason,'INCOMPLETE_PROVIDER_EVIDENCE');
+    assert.equal(f.call('review',{evidence:{...proof,historyComplete:false}}).reason,'INCOMPLETE_PROVIDER_EVIDENCE');
+    assert.equal(f.call('review',{evidence:{...proof,notionRows:[]}}).reason,'EVIDENCE_NOT_UNIQUE');
+    assert.equal(f.call('review',{evidence:{...proof,runs:[proof.runs[0],proof.runs[0]]}}).reason,'EVIDENCE_NOT_UNIQUE');
+    assert.equal(f.call('review',{evidence:{...proof,runs:[proof.runs[0],{...proof.runs[0],taskId:'wrong-key'}]}}).reason,'EVIDENCE_NOT_UNIQUE');
+    assert.equal(f.call('review',{evidence:{...proof,sheetRows:[{...proof.sheetRows[0],rowNumber:12}]}}).reason,'EVIDENCE_MISMATCH');
+    assert.equal(f.call('review',{evidence:{...proof,runs:[{...proof.runs[0],executionId:'b123456789ab4cdeafa9876543214321'}]}}).reason,'EVIDENCE_MISMATCH');
+    assert.deepEqual(f.call('review',{evidence:proof}),{allowed:false,state:'Correlated',executionId,heldAt});
+    assert.equal(f.call('hold').heldAt,heldAt);
+    assert.equal(f.call('enroll').allowed,false);
+    assert.equal(f.call('unlock',{evidence:proof}).allowed,false);
+    assert.equal(subprocess({...f.common,operation:'status'}).heldAt,heldAt);
+    const read=new DatabaseSync(f.dbPath,{readOnly:true});
+    try {assert.equal(read.prepare('SELECT COUNT(*) AS count FROM controlled_deliveries').get().count,0);}
+    finally {read.close();}
+  }
+});
+
+test('missing, corrupt, wrong-path or colocated control cannot permit reservation',async t=>{
+  const f=fixture(t);
+  assert.equal(f.call('reserve').reason,'CONTROL_UNAVAILABLE');
+  assert.equal(f.call('reserve',{testRun:false}).reason,'TEST_MODE_REQUIRED');
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  assert.equal(f.call('reserve',{dbPath:join(f.dir,'snapshots','copy.sqlite')}).reason,'LEDGER_NOT_ENROLLED');
+  assert.equal(f.call('reserve',{controlPath:join(f.dir,'ledger','bad.sqlite')}).reason,'CONTROL_NOT_INDEPENDENT');
+  await runControlledAssignment({...f.common,mode:'success'});
+  assert.equal(f.call('enroll',{controlPath:join(f.dir,'independent','new.sqlite')}).reason,'EXISTING_LEDGER_NOT_ENROLLABLE');
+  assert.equal(f.call('reserve',{binding:{...binding,scenarioId:10}}).reason,'ROUTE_MISMATCH');
+  writeFileSync(f.controlPath,'not a control database');
+  assert.equal(f.call('reserve').reason,'CONTROL_OR_LEDGER_UNAVAILABLE');
+});
