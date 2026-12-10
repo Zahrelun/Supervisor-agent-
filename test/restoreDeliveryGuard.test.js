@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { controlledDelivery, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
 import { runControlledAssignment } from '../src/tasks/controlledAssignment.js';
@@ -14,6 +16,8 @@ const notionId='98765555-1000-4678-aaaa-123456789abc';
 const executionId='c123456789ab4cdeafa9876543214321';
 const binding={notionId,scenarioId:CONTROLLED_SCENARIO_ID,sheetRow:11};
 const moduleUrl=new URL('../src/tasks/restoreDeliveryGuard.js',import.meta.url).href;
+const cliPath=fileURLToPath(new URL('../scripts/run-controlled-assignment.mjs',import.meta.url));
+const cli=data=>JSON.parse(execFileSync(process.execPath,[cliPath,JSON.stringify(data)],{encoding:'utf8'}));
 const subprocess=(data)=>JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',
   `import {restoreDeliveryGuard as guard} from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(guard(JSON.parse(process.argv[1]))));`,
   JSON.stringify(data)],{encoding:'utf8'}));
@@ -45,9 +49,9 @@ test('independent claim blocks duplicate even if a stale ledger has no reservati
   assert.equal((await runControlledAssignment({...f.common,mode:'success'})).task.status,'Completed');
   const old=join(f.dir,'snapshots','old.sqlite');
   await snapshot(f.dbPath,old);
-  assert.equal(f.call('reserve').allowed,true);
+  assert.equal(cli({...f.common,operation:'reserve'}).allowed,true);
   rmSync(f.dbPath);await snapshot(old,f.dbPath);
-  const denied=subprocess({...f.common,operation:'reserve'});
+  const denied=cli({...f.common,operation:'reserve'});
   assert.equal(denied.reason,'INDEPENDENT_DUPLICATE');
   assert.equal(denied.allowed,false);
 });
@@ -66,9 +70,10 @@ test('hold survives two stale restores and fresh processes; even exact review ca
   assert.ok(heldAt);
   for(let i=0;i<2;i++){
     rmSync(f.dbPath);await snapshot(old,f.dbPath);
-    assert.deepEqual(subprocess({...f.common,operation:'reserve'}),
+    assert.deepEqual(cli({...f.common,operation:'reserve'}),
       {allowed:false,state:'Needs Manual Review',reason:'RESTORE_HOLD',heldAt});
-    assert.equal(subprocess({...f.common,key:fresh,operation:'reserve'}).reason,'RESTORE_HOLD');
+    assert.equal(cli({...f.common,key:fresh,operation:'reserve'}).reason,'RESTORE_HOLD');
+    assert.equal(controlledDelivery({...f.common,key:fresh,operation:'reserve'}).reason,'RESTORE_HOLD');
     const missing=f.call('review');assert.equal(missing.reason,'INCOMPLETE_PROVIDER_EVIDENCE');
     assert.equal(f.call('review',{evidence:{...proof,historyComplete:false}}).reason,'INCOMPLETE_PROVIDER_EVIDENCE');
     assert.equal(f.call('review',{evidence:{...proof,notionRows:[]}}).reason,'EVIDENCE_NOT_UNIQUE');
@@ -99,4 +104,20 @@ test('missing, corrupt, wrong-path or colocated control cannot permit reservatio
   assert.equal(f.call('reserve',{binding:{...binding,scenarioId:10}}).reason,'ROUTE_MISMATCH');
   writeFileSync(f.controlPath,'not a control database');
   assert.equal(f.call('reserve').reason,'CONTROL_OR_LEDGER_UNAVAILABLE');
+});
+
+test('legacy CLI reserve input no longer works and concurrent guarded requests get at most one reservation',async t=>{
+  const f=fixture(t);
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...f.common,mode:'success'});
+  assert.equal(cli({dbPath:f.dbPath,key,testRun:true,operation:'reserve'}).allowed,false);
+  assert.equal(cli({...f.common,binding:undefined,operation:'reserve'}).reason,'EXACT_BINDING_REQUIRED');
+  const attempt=async()=>JSON.parse((await promisify(execFile)(process.execPath,
+    [cliPath,JSON.stringify({...f.common,operation:'reserve'})],{encoding:'utf8'})).stdout);
+  const results=await Promise.all([attempt(),attempt(),attempt(),attempt()]);
+  assert.equal(results.filter(r=>r.allowed===true).length,1);
+  assert.ok(results.filter(r=>!r.allowed).every(r=>['INDEPENDENT_DUPLICATE','LOCAL_DUPLICATE'].includes(r.reason)));
+  const {delivery}=cli({...f.common,operation:'inspect'});
+  assert.equal(delivery.notion_id,notionId);
+  assert.equal(delivery.sheet_row,binding.sheetRow);
 });

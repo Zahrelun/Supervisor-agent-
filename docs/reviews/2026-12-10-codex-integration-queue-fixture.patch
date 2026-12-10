@@ -1,0 +1,38 @@
+--- a/test/integrationQueue.test.js
++++ b/test/integrationQueue.test.js
+@@ -7,7 +7,7 @@
+ import { setTimeout as delay } from 'node:timers/promises';
+ import { test } from 'node:test';
+ import { createControlledQueue } from '../src/tasks/controlledQueue.js';
+-import { controlledDelivery, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
++import { controlledDelivery, restoreDeliveryGuard, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
+ import { reconcileControlledDelivery } from '../src/tasks/reconcileControlledDelivery.js';
+ 
+ const token = randomBytes(32).toString('hex');
+@@ -127,10 +127,17 @@
+ 
+ test('failed provider run and incomplete history leave an ambiguous reservation closed after restart', async (t) => {
+   const dbPath = await fixture(t);
++  const controlDir = await mkdtemp(join(tmpdir(), 'supervisor-integration-control-'));
++  t.after(() => rm(controlDir, { recursive: true, force: true, maxRetries: 5 }));
++  const controlPath = join(controlDir, 'control.sqlite');
++  const pageId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
++  const binding = { scenarioId: CONTROLLED_SCENARIO_ID, notionId: pageId, sheetRow: 3 };
++  const options = { dbPath, controlPath, key: 'delivery', testRun: true, binding };
++  assert.equal(restoreDeliveryGuard({ ...options, operation: 'enroll' }).state, 'Fixture Enrolled');
+   const first = await listen(t, dbPath);
+   await submit(first.base, [{ key: 'delivery' }]);
+   await terminal(first.base, 'delivery');
+-  const access = (operation) => controlledDelivery({ dbPath, key: 'delivery', testRun: true, operation });
++  const access = (operation) => controlledDelivery({ ...options, operation });
+   const reservation = access('reserve');
+   assert.equal(reservation.allowed, true);
+   await first.close();
+@@ -138,7 +145,6 @@
+   const second = await listen(t, dbPath);
+   await submit(second.base, [{ key: 'delivery' }]);
+   assert.equal(access('reserve').allowed, false);
+-  const pageId = 'a'.repeat(32);
+   const providerEvidence = {
+     key: 'delivery',
+     delivery: access('inspect').delivery,
