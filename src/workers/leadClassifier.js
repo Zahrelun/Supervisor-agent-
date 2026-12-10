@@ -6,7 +6,7 @@ import { extractLeadText } from '../types.js';
 
 const PROBLEM_TEMPLATES = {
   'liheap-doc-explainer':
-    "confused about LIHEAP documentation requirements — they think they were denied but the issue is missing paperwork, not eligibility",
+    "confused about LIHEAP documentation requirements â€” they think they were denied but the issue is missing paperwork, not eligibility",
   'snap-denial-appeal-kit':
     'trying to appeal a SNAP denial and unsure what evidence or timeline the appeal actually requires',
   'eviction-data-suppression-kit':
@@ -22,7 +22,7 @@ const PROBLEM_TEMPLATES = {
 /**
  * Worker 1: the first worker the supervisor hands off to. Confirms the
  * pillar, names the problem in plain language, matches a product, sets
- * tone, and decides what happens next. Never writes to the customer —
+ * tone, and decides what happens next. Never writes to the customer â€”
  * only to the next worker.
  */
 export class LeadClassifier {
@@ -56,9 +56,9 @@ export class LeadClassifier {
       : null;
 
     const problem = await this.describeProblem(product, pillar, text);
-    const nextAction = this.decideNextAction({ rawLead, pillar, product });
 
     const { confidence, reviewReasons } = this.assessConfidence({ pillar, pillarOverridden, product, text });
+    const nextAction = this.decideNextAction({ rawLead, pillar, product, uncertain: reviewReasons.length > 0 });
     const related = product
       ? PRODUCTS.filter((p) => p.pillar === product.pillar && p.id !== product.id).map((p) => ({ id: p.id, name: p.name }))
       : [];
@@ -112,7 +112,7 @@ export class LeadClassifier {
       verify: (r) => [
         { check: 'pillar present', passed: typeof r.pillar === 'string' },
         { check: 'nextAction is a known action', passed: ['send_email', 'send_access_code', 'flag_for_manual_review', 'add_to_intelligence_queue'].includes(r.nextAction) },
-        { check: 'uncertain classifications never route to send_email', passed: !(r.uncertain && r.nextAction === 'send_email' && !r.product) },
+        { check: 'uncertain classifications never route to send_email', passed: !(r.uncertain && r.nextAction === 'send_email') },
       ],
     });
   }
@@ -133,10 +133,10 @@ export class LeadClassifier {
     return 'reached out but the problem is not yet clear from the submitted information';
   }
 
-  decideNextAction({ rawLead, pillar, product }) {
+  decideNextAction({ rawLead, pillar, product, uncertain }) {
     if (rawLead?.fields?.requestAccessCode === true) return 'send_access_code';
     if (rawLead?.fields?.forIntelligenceQueue === true) return 'add_to_intelligence_queue';
-    if (pillar === 'unclear' || !product) return 'flag_for_manual_review';
+    if (uncertain || pillar === 'unclear' || !product) return 'flag_for_manual_review';
     return 'send_email';
   }
 }

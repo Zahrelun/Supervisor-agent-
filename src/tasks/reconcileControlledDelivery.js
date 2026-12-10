@@ -16,6 +16,7 @@ export function reconcileControlledDelivery({ key, delivery, historyComplete, no
       !['Completed','Verified'].includes(pages[0].status)) return no('NOTION_NOT_UNIQUE_OR_COMPLETE');
   const page = pages[0];
   const pageId = uuid(page.pageId);
+  if (delivery.notion_id && uuid(delivery.notion_id) !== pageId) return no('RESERVED_DESTINATION_MISMATCH');
   const since = Date.parse(delivery.reserved_at);
   if (!pageId || !Number.isFinite(since)) return no('INVALID_RESERVATION_OR_PAGE');
   // Match only runs Correlated by provider output, not by proximity in time.
@@ -27,7 +28,8 @@ export function reconcileControlledDelivery({ key, delivery, historyComplete, no
   if (run.status !== 'success' || !uuid(run.executionId) ||
       (delivery.execution_id && delivery.execution_id !== run.executionId) ||
       (page.executionId && page.executionId !== run.executionId) ||
-      !Number.isInteger(run.sheetRow) || run.sheetRow < 2) return no('MAKE_RESULT_NOT_CONFIRMED');
+      !Number.isInteger(run.sheetRow) || run.sheetRow < 2 ||
+      (delivery.sheet_row && run.sheetRow !== delivery.sheet_row)) return no('MAKE_RESULT_NOT_CONFIRMED');
   const records = sheetRows.filter(row => row.rowNumber === run.sheetRow);
   if (records.length !== 1 || records[0].title !== 'TEST ONLY - Supervisor integration' ||
       records[0].note !== `Not a job listing. Task ${key}; Notion ${run.notionId}`) {

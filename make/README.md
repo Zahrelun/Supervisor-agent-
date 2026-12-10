@@ -1,21 +1,7 @@
-# make/
+# Make reference blueprints
 
-Reference blueprints for the Make.com scenarios built for this project. This branch contains local safety edits that require separate review before import. Blueprints here are reference copies with connection IDs replaced by placeholders. They contain no credentials.
+These local files preserve the read-only intake steps from the retired dispatch configurations. Lead Finder 7177018 retains the Reddit trigger. Viral Content Engine 7193742 retains the Zoho read trigger. The local references contain no Notion, Sheets, mail-draft, publishing or inference dispatch actions.
 
-| File | Make scenario id | Schedule | State |
-|---|---|---|---|
-| `lead-finder.blueprint.json` | 7177018 | Daily 08:00 | Built, inactive, never run |
-| `viral-content-engine.blueprint.json` | 7193742 | Every 15 minutes | Built, inactive, never run |
+Saved scenarios in Make are separate copies. Keep them inactive until the Owner approves an audited migration that prevents direct and scheduled invocation from bypassing the independent restore interlock. This includes the historical isolated fixtures 7296210 and 7301455. The repository's test-only controlled delivery API reserves bound work. It does not invoke Make. See the [Windows restore review](../docs/reviews/2026-12-10-windows-restore-integration.md).
 
-Make team: "My Team" (id 2270454), organization "U see it LLC".
-
-## Connections each scenario needs (the owner signs in to these inside Make)
-
-- Lead Finder: Reddit, Google Sheets, Zoho Mail (admin@useeitllc.com). Claude's `simpleTextPrompt` needs no connection. The blueprint fixes the action to Zoho `createDraft` and both addresses to the internal reviewer. OAuth authorization includes sending capability, so the module boundary is required. The regression suite rejects other Zoho actions and dynamic recipient or operation mapping. The engine has no Make mail dispatcher.
-- Viral Content Engine: Zoho Mail, Anysite and Google Sheets. The local blueprint omits the Buffer queue module. Map the spreadsheet to an owner-approved review destination before use.
-
-## Rules
-
-- Do not paste real connection IDs, tokens or webhook URLs into this folder.
-- If a blueprint changes in Make, re-export it here and note the change in HANDOFF.md.
-- Keep scenarios inactive until BLOCKERS.md B-003 is cleared and a test run is recorded in TEST_RESULTS.md.
+Keep connection IDs, tokens and webhook URLs out of this folder.

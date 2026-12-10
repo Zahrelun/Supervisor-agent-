@@ -2,7 +2,7 @@ import { writeNotionTaskSnapshot } from './notionJournal.js';
 
 // Run one trusted journal publisher per database. Task execution never waits on
 // Notion. A missing or uncertain Notion write remains pending, not re-executed.
-export async function syncExecutionTaskLog(queue, transport) {
+export async function syncExecutionTaskLog(queue, transport, { controlPath } = {}) {
   const outcomes=[];
   for(const {taskId} of queue.list()){
     const p=queue.projection(taskId);
@@ -16,7 +16,7 @@ export async function syncExecutionTaskLog(queue, transport) {
         }
         await transport.updatePage(id,properties);
       },
-    });
+    }, { controlPath, dbPath: queue.db.location('main'), eventSeq: p.eventSeq });
     if(write.pageId) {
       const compact=write.pageId.replaceAll('-','').toLowerCase();
       const pageId=compact.replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');

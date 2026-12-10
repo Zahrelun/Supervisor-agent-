@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { ExecutionQueue } from '../src/execution/queue.js';
+import { restoreDeliveryGuard } from '../src/tasks/controlledDelivery.js';
 import { testRoutes } from '../src/execution/testRoutes.js';
 
 const run=promisify(execFile);
@@ -160,6 +161,11 @@ test('knowledge keys and the one-shot Notion create claim persist across reopen'
 test('combined queue and journal advances the same canonical page across processes',async t=>{
   const {syncExecutionTaskLog}=await import('../src/execution/publishTaskLog.js');
   const fixture=setup(t),pages=new Map(); let creates=0, updates=0;
+  const controlDir = mkdtempSync(join(tmpdir(), 'dotty-notion-control-'));
+  t.after(() => rmSync(controlDir, { recursive: true, force: true }));
+  const controlPath = join(controlDir, 'control.sqlite');
+  assert.equal(restoreDeliveryGuard({ dbPath: fixture.dbPath, controlPath, testRun: true, operation: 'enroll' }).state,
+    'Fixture Enrolled');
   const transport={
     findByTaskId:async taskId=>({complete:true,pages:pages.has(taskId)?[{id:pages.get(taskId).id,taskId}]:[]}),
     createPage:async properties=>{
@@ -176,13 +182,13 @@ test('combined queue and journal advances the same canonical page across process
   };
   const first=fixture.open({routes:testRoutes()});
   const id=first.enqueue(item('journal','renewal_check')).task.taskId;
-  await syncExecutionTaskLog(first,transport);
+  await syncExecutionTaskLog(first,transport,{controlPath});
   assert.equal(pages.get(id).properties.Status,'Received');fixture.close(first);
   await cli(fixture.dbPath,'work',{});
   const second=fixture.open({routes:testRoutes()});
-  await syncExecutionTaskLog(second,transport);
+  await syncExecutionTaskLog(second,transport,{controlPath});
   assert.equal(pages.get(id).properties.Status,'Completed');
-  assert.deepEqual(await syncExecutionTaskLog(second,transport),[]);
+  assert.deepEqual(await syncExecutionTaskLog(second,transport,{controlPath}),[]);
   assert.equal(creates,1);assert.equal(updates,1);
 });
 

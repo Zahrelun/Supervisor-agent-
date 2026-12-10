@@ -1,10 +1,4 @@
-/**
- * Every worker writes to Notion — the system of record for what the workers
- * did, not the CRM (which is for managing customer relationships). This
- * module defines a small logging interface plus two implementations:
- * an in-memory one for tests/dev, and a real one that writes pages to a
- * Notion database via the REST API when NOTION_TOKEN is configured.
- */
+// In-memory logging is the runtime default. External writes use the fenced Task Log journal.
 export class InMemoryNotionLogger {
   constructor() {
     this.entries = [];
@@ -24,50 +18,15 @@ export class InMemoryNotionLogger {
   logContent(payload) { return this.log('content', payload); }
 }
 
-/**
- * Writes each log entry as a page in a Notion database. Requires
- * NOTION_TOKEN and a databaseId per log kind (see `databaseIds`). Falls
- * back to a no-op (with a console warning) for any kind that has no
- * configured database, so partial configuration doesn't crash the system.
- */
+// Preserve the legacy adapter's interface for callers with old configuration.
 export class NotionRestLogger {
-  /**
-   * @param {{ token: string, databaseIds: Record<string, string> }} config
-   */
-  constructor({ token, databaseIds }) {
-    this.token = token;
+  constructor({ databaseIds } = {}) {
     this.databaseIds = databaseIds ?? {};
   }
 
   async log(kind) {
-    const databaseId = this.databaseIds[kind];
-    if (!databaseId) {
-      console.warn('Notion log destination unavailable');
-      return null;
-    }
-
-    const response = await fetch('https://api.notion.com/v1/pages', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        'Notion-Version': '2022-06-28',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        parent: { database_id: databaseId },
-        properties: {
-          Name: {
-            title: [{ text: { content: `${kind} — ${new Date().toISOString()}` } }],
-          },
-        },
-
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Notion log failed (${response.status})`);
-    }
-    return response.json();
+    if (!this.databaseIds[kind]) return null;
+    throw new Error('Legacy Notion writes are disabled. Use the fenced Task Log journal.');
   }
 
   logLead(payload) { return this.log('lead', payload); }
@@ -81,7 +40,6 @@ export class NotionRestLogger {
 export function createNotionLoggerFromEnv(env = process.env) {
   if (!env.NOTION_TOKEN) return new InMemoryNotionLogger();
   return new NotionRestLogger({
-    token: env.NOTION_TOKEN,
     databaseIds: {
       lead: env.NOTION_DB_LEADS,
       email: env.NOTION_DB_EMAILS,

@@ -59,3 +59,15 @@ test('honors an explicit access-code request regardless of pillar match', async 
 
   assert.equal(output.nextAction, 'send_access_code');
 });
+
+test('a short product match goes to review without recommending email', async () => {
+  const { result, verification } = await new LeadClassifier().execute({
+    taskId: 'lead-short-fixture',
+    input: { fields: { message: 'LIHEAP denied' } },
+  });
+  assert.equal(result.product.id, 'liheap-doc-explainer');
+  assert.equal(result.uncertain, true);
+  assert.equal(result.nextAction, 'flag_for_manual_review');
+  assert.equal(verification.length, 3);
+  assert.ok(verification.every(({ passed }) => passed));
+});

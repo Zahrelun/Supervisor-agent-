@@ -52,3 +52,14 @@ test('a reservation bound to canonical intake cannot match an older scenario', (
   a.runs[0].scenarioId = 7301455;
   assert.equal(reconcileControlledDelivery(a).state,'Correlated');
 });
+
+test('correlation honors the destination saved at guarded reservation', () => {
+  const a = input();
+  a.delivery.notion_id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  a.delivery.sheet_row = 5;
+  assert.equal(reconcileControlledDelivery(a).state,'Correlated');
+  a.delivery.sheet_row = 4;
+  assert.equal(reconcileControlledDelivery(a).reason,'MAKE_RESULT_NOT_CONFIRMED');
+  a.delivery.notion_id = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+  assert.equal(reconcileControlledDelivery(a).reason,'RESERVED_DESTINATION_MISMATCH');
+});

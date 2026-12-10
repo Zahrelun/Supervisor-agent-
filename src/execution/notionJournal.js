@@ -3,6 +3,8 @@
  * IDs, or send worker payloads. The caller must deliver snapshots in order
  * for each task, and implement the durable create claim in its own store.
  */
+import { dispatchNotionSnapshot } from '../tasks/controlledDelivery.js';
+
 const statuses = new Set(['Received', 'Routed', 'In Progress', 'Verified', 'Completed', 'Failed', 'Needs Manual Review']);
 const types = new Set(['lead', 'payment', 'renewal_check', 'opportunity_scan', 'problem_scan', 'content_request', 'controlled_failure_test']);
 const workers = new Set(['Supervisor', 'Lead Classifier', 'Email Writer', 'Fulfillment', 'Renewal', 'Intelligence', 'Content']);
@@ -92,10 +94,12 @@ async function lookupExact(transport, taskId) {
   }
   return { pageId: id };
 }
-async function updateExact(transport, pageId, properties) {
+async function updateExact(transport, pageId, properties, guard) {
   const { Task: _createdTitle, ...update } = properties;
-  try { await transport.updatePage(pageId, update); }
-  catch { return held('update_unconfirmed'); }
+  const dispatch = await dispatchNotionSnapshot({ ...guard, operation: 'update', pageId },
+    () => transport.updatePage(pageId, update));
+  if (!dispatch.allowed) return held(dispatch.reason === 'JOURNAL_WRITE_UNCONFIRMED'
+    ? 'update_unconfirmed' : dispatch.reason);
   return { state: 'updated', pageId };
 }
 
@@ -110,12 +114,13 @@ async function updateExact(transport, pageId, properties) {
  * An uncertain creation is never automatically repeated. A later attempt may
  * reconcile against one visible exact row and update that same page.
  */
-export async function writeNotionTaskSnapshot(snapshot, transport) {
+export async function writeNotionTaskSnapshot(snapshot, transport, { controlPath, dbPath, eventSeq } = {}) {
   const properties = toNotionTaskProperties(snapshot);
   const taskId = properties['Task ID'];
+  const guard = { controlPath, dbPath, eventSeq, taskId, key: snapshot.idempotencyKey, testRun: snapshot.testRun };
   const first = await lookupExact(transport, taskId);
   if (first.reason) return held(first.reason);
-  if (first.pageId) return updateExact(transport, first.pageId, properties);
+  if (first.pageId) return updateExact(transport, first.pageId, properties, guard);
   if (typeof transport.claimCreate !== 'function' || typeof transport.createPage !== 'function') {
     return held('create_not_authorized');
   }
@@ -127,10 +132,12 @@ export async function writeNotionTaskSnapshot(snapshot, transport) {
   // uniqueness against outside writers that bypass this journal.
   const confirmed = await lookupExact(transport, taskId);
   if (confirmed.reason) return held(confirmed.reason);
-  if (confirmed.pageId) return updateExact(transport, confirmed.pageId, properties);
-  let page;
-  try { page = await transport.createPage(properties); }
-  catch { return held('create_unconfirmed'); }
+  if (confirmed.pageId) return updateExact(transport, confirmed.pageId, properties, guard);
+  const dispatch = await dispatchNotionSnapshot({ ...guard, operation: 'create' },
+    () => transport.createPage(properties));
+  if (!dispatch.allowed) return held(dispatch.reason === 'JOURNAL_WRITE_UNCONFIRMED'
+    ? 'create_unconfirmed' : dispatch.reason);
+  const page = dispatch.value;
   if (typeof page?.id !== 'string' || !pagePattern.test(page.id)) return held('create_unconfirmed');
   return { state: 'created', pageId: page.id };
 }

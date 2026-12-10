@@ -153,29 +153,14 @@ test('research instructions stay data and unsafe source links do not propagate',
   assert.deepEqual(finding.sampleThreadUrls, ['https://www.reddit.com/r/foodstamps/comments/abc/a_post/']);
 });
 
-test('local Make blueprints expose only draft and review modules', async () => {
-  const allowedModules = [
-    'reddit:WatchSubredditThingsByCategory', 'anthropic-claude:simpleTextPrompt',
-    'google-sheets:addRow', 'zoho-mail:createDraft', 'zoho-mail:newEmail',
-    'anysite:searchRedditPosts', 'builtin:BasicAggregator',
-  ];
-  for (const file of ['lead-finder', 'viral-content-engine']) {
+test('legacy Make blueprints have no external dispatch modules', async () => {
+  const inventory = {
+    'lead-finder': ['reddit:WatchSubredditThingsByCategory'],
+    'viral-content-engine': ['zoho-mail:newEmail'],
+  };
+  for (const [file, modules] of Object.entries(inventory)) {
     const { flow } = JSON.parse(await readFile(new URL(`../make/${file}.blueprint.json`, import.meta.url)));
-    for (const step of flow) {
-      assert.ok(allowedModules.includes(step.module));
-      if (step.module === 'anthropic-claude:simpleTextPrompt') {
-        assert.match(step.mapper.prompt, /BEGIN UNTRUSTED INPUT.*END UNTRUSTED INPUT/s);
-      }
-      if (step.module.startsWith('zoho-mail:')) {
-        assert.deepEqual(Object.keys(step.mapper).sort(), step.module === 'zoho-mail:createDraft'
-          ? ['content', 'fromAddress', 'mailFormat', 'subject', 'toAddress'] : []);
-        if (step.module === 'zoho-mail:createDraft') {
-          assert.equal(step.mapper.fromAddress, 'admin@useeitllc.com');
-          assert.deepEqual(step.mapper.toAddress, ['admin@useeitllc.com']);
-        }
-      }
-      if (step.module === 'google-sheets:addRow') assert.equal(step.parameters.valueInputOption, 'RAW');
-    }
+    assert.deepEqual(flow.map(step => step.module), modules);
   }
 });
 
@@ -213,4 +198,17 @@ test('authorized public research uses alternate providers and exposes degraded a
   assert.equal(failed.status, 'all_sources_failed');
   assert.ok(failed.sources.length > 1 && failed.sources.every((source) => source.status === 'failed'));
   assert.doesNotMatch(JSON.stringify(failed), /sensitive upstream error/);
+});
+
+test('legacy configured Notion logger cannot dispatch any per-worker write', async () => {
+  const { createNotionLoggerFromEnv } = await import('../src/integrations/notionLogger.js');
+  const env = { NOTION_TOKEN: 'fixture' };
+  const kinds = ['Lead', 'Email', 'Fulfillment', 'Renewal', 'Intelligence', 'Content'];
+  for (const [index, key] of ['LEADS', 'EMAILS', 'FULFILLMENT', 'RENEWALS', 'INTELLIGENCE', 'CONTENT'].entries()) {
+    env['NOTION_DB_' + key] = 'fixture-destination-' + index;
+  }
+  const logger = createNotionLoggerFromEnv(env);
+  for (const kind of kinds) {
+    await assert.rejects(() => logger['log' + kind]({}), /Legacy Notion writes are disabled/);
+  }
 });

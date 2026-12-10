@@ -1,4 +1,8 @@
 import { test } from 'node:test';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { restoreDeliveryGuard } from '../src/tasks/controlledDelivery.js';
 import assert from 'node:assert/strict';
 import { toNotionTaskProperties, writeNotionTaskSnapshot } from '../src/execution/notionJournal.js';
 
@@ -15,6 +19,21 @@ const data = {
 };
 const findOne = async () => ({complete:true,pages:[{id:pageId,taskId:data.taskId}]});
 const findNone = async () => ({complete:true,pages:[]});
+
+function fixture(t) {
+  const ledgerDir = mkdtempSync(join(tmpdir(), 'notion-ledger-'));
+  const controlDir = mkdtempSync(join(tmpdir(), 'notion-control-'));
+  t.after(() => {
+    rmSync(ledgerDir, { recursive: true, force: true });
+    rmSync(controlDir, { recursive: true, force: true });
+  });
+  const dbPath = join(ledgerDir, 'tasks.sqlite');
+  const controlPath = join(controlDir, 'control.sqlite');
+  assert.equal(restoreDeliveryGuard({ dbPath, controlPath, testRun: true, operation: 'enroll' }).state,
+    'Fixture Enrolled');
+  writeFileSync(dbPath, '');
+  return { dbPath, controlPath, eventSeq: 5 };
+}
 
 test('maps the shared lifecycle contract without leaking raw output, source URLs or worker input', () => {
   const out = toNotionTaskProperties(data);
@@ -46,13 +65,14 @@ test('refuses malformed queue evidence before touching Notion', async () => {
   }
 });
 
-test('updates the one canonical matching page and does not create', async () => {
+test('updates the one canonical matching page and does not create', async (t) => {
+  const guard = fixture(t);
   const transport = {
     findByTaskId:findOne,
     updatePage:async (id, props) => {assert.equal(id,pageId);assert.equal(props.Status,'Completed');assert.equal(props.Task,undefined);},
     claimCreate:async () => assert.fail('not needed'),
   };
-  assert.deepEqual(await writeNotionTaskSnapshot(data,transport), {state:'updated',pageId});
+  assert.deepEqual(await writeNotionTaskSnapshot(data,transport,guard), {state:'updated',pageId});
 });
 
 test('incomplete lookup, duplicate pages and uncertain page identity fail closed', async () => {
@@ -71,7 +91,8 @@ test('incomplete lookup, duplicate pages and uncertain page identity fail closed
   }
 });
 
-test('a lost create acknowledgement never lets a repeated dispatch create again', async () => {
+test('a lost create acknowledgement never lets a repeated dispatch create again', async (t) => {
+  const guard = fixture(t);
   let claimed = false, visible = false, creates = 0, updates = 0;
   const transport = {
     findByTaskId:async () => visible ? findOne() : findNone(),
@@ -84,24 +105,26 @@ test('a lost create acknowledgement never lets a repeated dispatch create again'
     createPage:async () => { creates++; throw Error('response lost'); },
     updatePage:async id => { assert.equal(id,pageId); updates++; },
   };
-  assert.equal((await writeNotionTaskSnapshot(data,transport)).reason,'create_unconfirmed');
-  assert.equal((await writeNotionTaskSnapshot(data,transport)).reason,'prior_create_requires_reconciliation');
+  assert.equal((await writeNotionTaskSnapshot(data,transport,guard)).reason,'create_unconfirmed');
+  assert.equal((await writeNotionTaskSnapshot(data,transport,guard)).reason,'prior_create_requires_reconciliation');
   visible = true;
-  assert.deepEqual(await writeNotionTaskSnapshot(data,transport),{state:'updated',pageId});
+  assert.deepEqual(await writeNotionTaskSnapshot(data,transport,guard),{state:'updated',pageId});
   assert.equal(creates,1);
   assert.equal(updates,1);
 });
 
-test('cannot create without an explicitly persisted create claim', async () => {
+test('cannot create without an explicitly persisted create claim', async (t) => {
+  const guard = fixture(t);
   let called = 0;
   const transport = { findByTaskId:findNone,createPage:async () => { called++; return {id:pageId}; } };
-  assert.equal((await writeNotionTaskSnapshot(data,transport)).reason,'create_not_authorized');
+  assert.equal((await writeNotionTaskSnapshot(data,transport,guard)).reason,'create_not_authorized');
   assert.equal(called,0);
-  assert.deepEqual(await writeNotionTaskSnapshot(data,{...transport,claimCreate:async () => true}),{state:'created',pageId});
+  assert.deepEqual(await writeNotionTaskSnapshot(data,{...transport,claimCreate:async () => true},guard),{state:'created',pageId});
   assert.equal(called,1);
 });
 
-test('a page that appears while claiming creation is reused without another create', async () => {
+test('a page that appears while claiming creation is reused without another create', async (t) => {
+  const guard = fixture(t);
   let claimed = false;
   const transport = {
     findByTaskId:async () => claimed ? findOne() : findNone(),
@@ -109,10 +132,11 @@ test('a page that appears while claiming creation is reused without another crea
     updatePage:async id => { assert.equal(id,pageId); },
     createPage:async () => assert.fail('unexpected create'),
   };
-  assert.deepEqual(await writeNotionTaskSnapshot(data,transport),{state:'updated',pageId});
+  assert.deepEqual(await writeNotionTaskSnapshot(data,transport,guard),{state:'updated',pageId});
 });
 
-test('two simultaneous missing-row lookups still make at most one create attempt', async () => {
+test('two simultaneous missing-row lookups still make at most one create attempt', async (t) => {
+  const guard = fixture(t);
   let claimed = false, creates = 0;
   const transport = {
     findByTaskId:findNone,
@@ -123,7 +147,81 @@ test('two simultaneous missing-row lookups still make at most one create attempt
     },
     createPage:async () => { creates++; return {id:pageId}; },
   };
-  const results = await Promise.all([writeNotionTaskSnapshot(data,transport),writeNotionTaskSnapshot(data,transport)]);
+  const results = await Promise.all([writeNotionTaskSnapshot(data,transport,guard),writeNotionTaskSnapshot(data,transport,guard)]);
   assert.equal(creates,1);
   assert.deepEqual(results.map(r=>r.state).sort(),['created','needs_manual_review']);
+});
+
+test('a restore hold blocks both journal creates and canonical updates', async (t) => {
+  const guard = fixture(t);
+  assert.equal(restoreDeliveryGuard({ ...guard, testRun: true, operation: 'hold' }).reason, 'RESTORE_HOLD');
+  const transport = { claimCreate: async () => true,
+    createPage: async () => assert.fail('held create'),
+    updatePage: async () => assert.fail('held update') };
+  for (const findByTaskId of [findNone, findOne]) {
+    const result = await writeNotionTaskSnapshot(data, { ...transport, findByTaskId }, guard);
+    assert.equal(result.reason, 'RESTORE_HOLD');
+  }
+});
+
+test('missing, corrupt and wrong-ledger control cannot authorize either journal route', async (t) => {
+  const guard = fixture(t);
+  for (const bad of [{}, { ...guard, controlPath: guard.controlPath + '.missing' },
+    { ...guard, dbPath: guard.dbPath + '.other' }, { ...guard, controlPath: guard.controlPath + '.corrupt' }]) {
+    if (bad.dbPath && bad.dbPath !== guard.dbPath) writeFileSync(bad.dbPath, '');
+    if (bad.controlPath?.endsWith('.corrupt')) writeFileSync(bad.controlPath, 'invalid SQLite');
+    for (const findByTaskId of [findNone, findOne]) {
+      const result = await writeNotionTaskSnapshot(data, {
+        findByTaskId, claimCreate: async () => true,
+        createPage: async () => assert.fail('unguarded create'),
+        updatePage: async () => assert.fail('unguarded update'),
+      }, bad);
+      assert.equal(result.state, 'needs_manual_review');
+    }
+  }
+});
+
+test('a hold set during provider lookup prevents an otherwise valid update', async (t) => {
+  const guard = fixture(t);
+  const result = await writeNotionTaskSnapshot(data, {
+    findByTaskId: async () => {
+      restoreDeliveryGuard({ ...guard, testRun: true, operation: 'hold' });
+      return findOne();
+    },
+    updatePage: async () => assert.fail('write after hold'),
+  }, guard);
+  assert.equal(result.reason, 'RESTORE_HOLD');
+});
+
+test('independent journal claims survive replacement of the local ledger', async (t) => {
+  const guard = fixture(t);
+  let creates = 0, updates = 0;
+  const transport = {
+    findByTaskId: findNone, claimCreate: async () => true,
+    createPage: async () => { creates++; return { id: pageId }; },
+    updatePage: async () => { updates++; },
+  };
+  assert.equal((await writeNotionTaskSnapshot(data, transport, guard)).state, 'created');
+  writeFileSync(guard.dbPath, 'restored fixture');
+  assert.equal((await writeNotionTaskSnapshot(data, transport, guard)).reason, 'PRIOR_JOURNAL_WRITE');
+  assert.equal((await writeNotionTaskSnapshot({ ...data, taskId: 'T-002' }, transport, guard)).reason,
+    'JOURNAL_TASK_ID_MISMATCH');
+  const found = { ...transport, findByTaskId: findOne };
+  assert.equal((await writeNotionTaskSnapshot(data, found, guard)).reason, 'JOURNAL_BINDING_MISMATCH');
+  const newer = { ...guard, eventSeq: guard.eventSeq + 1 };
+  assert.equal((await writeNotionTaskSnapshot(data, found, newer)).state, 'updated');
+  assert.equal((await writeNotionTaskSnapshot(data, found, newer)).reason, 'PRIOR_JOURNAL_WRITE');
+  assert.equal(creates, 1);
+  assert.equal(updates, 1);
+});
+
+test('an uncertain update blocks later writes pending reconciliation', async (t) => {
+  const guard = fixture(t);
+  let writes = 0;
+  const transport = { findByTaskId: findOne,
+    updatePage: async () => { writes++; throw new Error('acknowledgement lost'); } };
+  assert.equal((await writeNotionTaskSnapshot(data, transport, guard)).reason, 'update_unconfirmed');
+  const newer = { ...guard, eventSeq: guard.eventSeq + 1 };
+  assert.equal((await writeNotionTaskSnapshot(data, transport, newer)).reason, 'PRIOR_JOURNAL_WRITE');
+  assert.equal(writes, 1);
 });
