@@ -121,3 +121,38 @@ test('legacy CLI reserve input no longer works and concurrent guarded requests g
   assert.equal(delivery.notion_id,notionId);
   assert.equal(delivery.sheet_row,binding.sheetRow);
 });
+
+test('a failed local outbox write leaves the independent reservation consumed',async t=>{
+  const f=fixture(t);
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...f.common,mode:'success'});
+  assert.equal(cli({...f.common,operation:'inspect'}).delivery,null);
+  const db=new DatabaseSync(f.dbPath);
+  try {
+    db.exec(`CREATE TRIGGER fixture_abort_reserve BEFORE INSERT ON controlled_deliveries
+      BEGIN SELECT RAISE(ABORT,'offline fixture outbox write failure'); END;`);
+  } finally { db.close(); }
+
+  const result=cli({...f.common,operation:'reserve'});
+  assert.equal(result.allowed,false);
+  assert.equal(result.reason,'CONTROL_OR_LEDGER_UNAVAILABLE');
+  assert.equal(cli({...f.common,operation:'inspect'}).delivery,null);
+  const control=new DatabaseSync(f.controlPath,{readOnly:true});
+  try {
+    const spent=control.prepare('SELECT task_key,scenario,notion,sheet_row FROM restore_delivery_keys WHERE task_key=?').get(key);
+    assert.deepEqual({...spent},{task_key:key,scenario:binding.scenarioId,notion:notionId,sheet_row:binding.sheetRow});
+  } finally { control.close(); }
+
+  const recovered=new DatabaseSync(f.dbPath);
+  try { recovered.exec('DROP TRIGGER fixture_abort_reserve'); }
+  finally { recovered.close(); }
+  const retry=cli({...f.common,operation:'reserve'});
+  assert.equal(retry.allowed,false);
+  assert.equal(retry.reason,'INDEPENDENT_DUPLICATE');
+  assert.equal(cli({...f.common,operation:'inspect'}).delivery,null);
+
+  const unrelated={...f.common,key:'RESTORE-OTHER-WRITE-001',
+    binding:{...binding,notionId:'98765555-1000-4678-aaaa-123456789abd',sheetRow:12}};
+  await runControlledAssignment({...unrelated,mode:'success'});
+  assert.equal(cli({...unrelated,operation:'reserve'}).allowed,true);
+});
