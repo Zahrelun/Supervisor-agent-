@@ -237,3 +237,34 @@ test('non-fixture snapshots cannot enter the journal transport', async (t) => {
   assert.deepEqual(await writeNotionTaskSnapshot({ ...data, testRun: false }, transport, guard),
     { state: 'needs_manual_review', reason: 'TEST_MODE_REQUIRED' });
 });
+
+test('a restore hold blocks new writes while an earlier outcome remains in flight', async (t) => {
+  const guard = fixture(t);
+  const started = Promise.withResolvers();
+  const provider = Promise.withResolvers();
+  const first = writeNotionTaskSnapshot(data, {
+    findByTaskId: findOne,
+    updatePage: () => {
+      started.resolve();
+      return provider.promise;
+    },
+  }, guard);
+  await started.promise;
+  try {
+    const hold = restoreDeliveryGuard({ ...guard, testRun: true, operation: 'hold' });
+    assert.equal(hold.reason, 'RESTORE_HOLD');
+    const next = await writeNotionTaskSnapshot(data, {
+      findByTaskId: findOne,
+      updatePage: async () => assert.fail('second write started during restore hold'),
+    }, { ...guard, eventSeq: guard.eventSeq + 1 });
+    assert.equal(next.reason, 'RESTORE_HOLD');
+  } finally {
+    provider.reject(new Error('provider acknowledgement lost'));
+    assert.equal((await first).reason, 'update_unconfirmed');
+  }
+  const replay = await writeNotionTaskSnapshot(data, {
+    findByTaskId: findOne,
+    updatePage: async () => assert.fail('ambiguous write replayed'),
+  }, guard);
+  assert.equal(replay.reason, 'RESTORE_HOLD');
+});
