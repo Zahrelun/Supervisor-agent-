@@ -144,6 +144,23 @@ export function restoreDeliveryGuard({controlPath, dbPath, operation, key, testR
       });
       return {...denial('RESTORE_HOLD'),heldAt};
     }
+    if (operation==='bind-sheet') {
+      const exact=sheetBinding(binding);
+      if (!exact || !sheetKey(key)) return denial('EXACT_SHEET_BINDING_REQUIRED');
+      localDelivery({dbPath:ledger,key,testRun:true,operation:'inspect'});
+      return tx(db,()=>{
+        if (state().held_at) return denial('RESTORE_HOLD');
+        db.exec(`CREATE TABLE IF NOT EXISTS restore_sheet_claims (
+          task_key TEXT PRIMARY KEY, spreadsheet_id TEXT NOT NULL, tab_id INTEGER NOT NULL,
+          cell_range TEXT NOT NULL, operation TEXT NOT NULL, used_at TEXT,
+          UNIQUE(spreadsheet_id, tab_id, cell_range)
+        )`);
+        const result=db.prepare(`INSERT INTO restore_sheet_claims
+          (task_key,spreadsheet_id,tab_id,cell_range,operation) VALUES (?,?,?,?,?)
+          ON CONFLICT DO NOTHING`).run(key,exact.spreadsheetId,exact.tabId,exact.range,exact.operation);
+        return result.changes===1 ? {allowed:false,state:'Sheet Fixture Bound'} : denial('SHEET_BINDING_EXISTS');
+      });
+    }
     if (operation==='status') return own.held_at ? {...denial('RESTORE_HOLD'),heldAt:own.held_at} : {allowed:false,state:'Fixture Enrolled'};
     if (typeof key!=='string'||!validKey.test(key)) return denial('INVALID_KEY');
     if (operation==='review') {
@@ -167,6 +184,7 @@ export function restoreDeliveryGuard({controlPath, dbPath, operation, key, testR
       return {allowed:false,state:'Correlated',executionId:run.executionId,heldAt:own.held_at};
     }
     if (operation!=='reserve') return denial('UNKNOWN_OPERATION');
+    if (sheetKey(key)) return denial('SHEET_ONLY_ROUTE');
     if (own.held_at) return {...denial('RESTORE_HOLD'),heldAt:own.held_at};
     const notion=uuid(binding?.notionId), scenario=binding?.scenarioId, row=binding?.sheetRow;
     if (!notion||!Number.isSafeInteger(scenario)||scenario<1||!Number.isSafeInteger(row)||row<2) return denial('EXACT_BINDING_REQUIRED');
@@ -204,6 +222,7 @@ export async function dispatchNotionSnapshot({
   if (!['create', 'update'].includes(operation) || typeof key !== 'string' || !notionKey.test(key) ||
       typeof taskId !== 'string' || !notionKey.test(taskId) || !Number.isSafeInteger(eventSeq) ||
       eventSeq < 1 || (operation === 'update' && !notionPageId(pageId))) return denial('INVALID_JOURNAL_BINDING');
+  if (sheetKey(key)) return denial('SHEET_ONLY_ROUTE');
   const destination = operation === 'update' ? notionPageId(pageId) : null;
   let db;
   try {
@@ -263,4 +282,56 @@ export async function dispatchNotionSnapshot({
   } finally {
     db?.close();
   }
+}
+
+const sheetKey = key => typeof key === 'string' && /^SHEETS-FIXTURE-[A-Za-z0-9_-]{1,60}$/.test(key);
+function sheetBinding(binding) {
+  const { spreadsheetId, tabId, range, operation } = binding ?? {};
+  if (typeof spreadsheetId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(spreadsheetId) ||
+      !Number.isSafeInteger(tabId) || tabId < 0 || range !== "'Controlled Acceptance'!A2:H2" ||
+      operation !== 'update_raw') return null;
+  return { spreadsheetId, tabId, range, operation };
+}
+
+// The trusted provider adapter receives the bound destination inside the gate.
+// A callback is never started by enrollment or by a standalone reservation.
+export async function dispatchSheetFixture({ controlPath, dbPath, testRun, key, binding }, write) {
+  if (testRun !== true) return denial('TEST_MODE_REQUIRED');
+  const exact=sheetBinding(binding);
+  if (!exact || !sheetKey(key) || typeof write !== 'function') return denial('EXACT_SHEET_BINDING_REQUIRED');
+  let db;
+  try {
+    const control=pathFor(controlPath), ledger=pathFor(dbPath);
+    if (pathsOverlap(dirname(control),dirname(ledger))) return denial('CONTROL_NOT_INDEPENDENT');
+    if (!existsSync(control) || !existsSync(ledger)) return denial('CONTROL_OR_LEDGER_UNAVAILABLE');
+    db=new DatabaseSync(control);
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
+    const interlock=()=>{
+      const row=db.prepare('SELECT path,held_at FROM restore_guard WHERE id=1').get();
+      if (row?.path!==ledger) return 'LEDGER_NOT_ENROLLED';
+      return row.held_at ? 'RESTORE_HOLD' : null;
+    };
+    const claim=tx(db,()=>{
+      const blocked=interlock();
+      if (blocked) return blocked;
+      localDelivery({dbPath:ledger,key,testRun:true,operation:'inspect'});
+      const result=db.prepare(`UPDATE restore_sheet_claims SET used_at=?
+        WHERE task_key=? AND spreadsheet_id=? AND tab_id=? AND cell_range=?
+        AND operation=? AND used_at IS NULL`).run(new Date().toISOString(),key,
+        exact.spreadsheetId,exact.tabId,exact.range,exact.operation);
+      return result.changes===1 ? null : 'SHEET_BINDING_UNAVAILABLE';
+    });
+    if (claim) return denial(claim);
+    const attempt=tx(db,()=>{
+      const blocked=interlock();
+      if (blocked) return {blocked};
+      const result=Promise.resolve(write(Object.freeze(exact))).then(value=>({value}),()=>({failed:true}));
+      return {result};
+    });
+    if (attempt.blocked) return denial(attempt.blocked);
+    const {value,failed}=await attempt.result;
+    return failed ? denial('SHEET_WRITE_UNCONFIRMED') : {allowed:true,state:'Readback Required',value};
+  } catch (error) {
+    return denial(error?.code==='LOCAL_VERIFICATION_REQUIRED' ? error.code : 'SHEET_WRITE_UNCONFIRMED');
+  } finally {db?.close();}
 }

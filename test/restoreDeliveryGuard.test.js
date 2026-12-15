@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { backup, DatabaseSync } from 'node:sqlite';
-import { controlledDelivery, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
+import { controlledDelivery, dispatchSheetFixture, CONTROLLED_SCENARIO_ID } from '../src/tasks/controlledDelivery.js';
 import { runControlledAssignment } from '../src/tasks/controlledAssignment.js';
 import { restoreDeliveryGuard } from '../src/tasks/restoreDeliveryGuard.js';
 
@@ -182,4 +182,50 @@ test('one persisted hold blocks both Make reservation and Notion dispatch on a r
     updatePage:async()=>assert.fail('Notion provider invoked after restore hold'),
   }, {dbPath:f.dbPath,controlPath:f.controlPath,eventSeq:1});
   assert.deepEqual(journal,{state:'needs_manual_review',reason:'RESTORE_HOLD'});
+});
+
+test('Sheets dispatch consumes one exact fixture binding and rejects alternate routes', async (t) => {
+  const f=fixture(t);
+  const key='SHEETS-FIXTURE-exact-route';
+  const binding={spreadsheetId:'synthetic-spreadsheet-id',tabId:101,
+    range:"'Controlled Acceptance'!A2:H2",operation:'update_raw'};
+  const args={...f.common,key,binding};
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...args,mode:'success'});
+  const unexpected=()=>assert.fail('unexpected Sheets dispatch');
+  assert.equal((await dispatchSheetFixture(args,unexpected)).allowed,false);
+  assert.equal(f.call('bind-sheet',{key,binding}).state,'Sheet Fixture Bound');
+  assert.equal(cli({...f.common,key,operation:'reserve'}).reason,'SHEET_ONLY_ROUTE');
+
+  for (const change of [{spreadsheetId:'wrong-spreadsheet-id'},{tabId:102},
+    {range:"'Controlled Acceptance'!A3:H3"},{operation:'append'}]) {
+    assert.equal((await dispatchSheetFixture({...args,binding:{...binding,...change}},unexpected)).allowed,false);
+  }
+  let calls=0;
+  const result=await dispatchSheetFixture(args,async exact=>{
+    assert.deepEqual(exact,binding);
+    assert.ok(Object.isFrozen(exact));
+    calls++;
+    throw new Error('receipt lost');
+  });
+  assert.equal(result.reason,'SHEET_WRITE_UNCONFIRMED');
+  assert.equal((await dispatchSheetFixture(args,unexpected)).reason,'SHEET_BINDING_UNAVAILABLE');
+  assert.equal(calls,1);
+});
+
+test('a restored ledger cannot dispatch an authorized but unused Sheets binding on hold', async (t) => {
+  const f=fixture(t);
+  const key='SHEETS-FIXTURE-held-route';
+  const binding={spreadsheetId:'synthetic-spreadsheet-id',tabId:101,
+    range:"'Controlled Acceptance'!A2:H2",operation:'update_raw'};
+  const args={...f.common,key,binding};
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...args,mode:'success'});
+  assert.equal(f.call('bind-sheet',{key,binding}).state,'Sheet Fixture Bound');
+  const old=join(f.dir,'snapshots','sheets.sqlite');
+  await snapshot(f.dbPath,old);
+  assert.equal(f.call('hold').reason,'RESTORE_HOLD');
+  rmSync(f.dbPath);
+  await snapshot(old,f.dbPath);
+  assert.equal((await dispatchSheetFixture(args,()=>assert.fail('write after hold'))).reason,'RESTORE_HOLD');
 });
