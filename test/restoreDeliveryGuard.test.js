@@ -11,6 +11,8 @@ import { controlledDelivery, CONTROLLED_SCENARIO_ID } from '../src/tasks/control
 import { runControlledAssignment } from '../src/tasks/controlledAssignment.js';
 import { restoreDeliveryGuard } from '../src/tasks/restoreDeliveryGuard.js';
 
+import { writeNotionTaskSnapshot } from '../src/execution/notionJournal.js';
+
 const key='RESTORE-GUARD-TEST-001';
 const notionId='98765555-1000-4678-aaaa-123456789abc';
 const executionId='c123456789ab4cdeafa9876543214321';
@@ -155,4 +157,29 @@ test('a failed local outbox write leaves the independent reservation consumed',a
     binding:{...binding,notionId:'98765555-1000-4678-aaaa-123456789abd',sheetRow:12}};
   await runControlledAssignment({...unrelated,mode:'success'});
   assert.equal(cli({...unrelated,operation:'reserve'}).allowed,true);
+});
+
+test('one persisted hold blocks both Make reservation and Notion dispatch on a restored ledger', async (t) => {
+  const f=fixture(t);
+  assert.equal(f.call('enroll').state,'Fixture Enrolled');
+  await runControlledAssignment({...f.common,mode:'success'});
+  const old=join(f.dir,'snapshots','shared.sqlite');
+  await snapshot(f.dbPath,old);
+  const hold=f.call('hold');
+  assert.equal(hold.reason,'RESTORE_HOLD');
+  rmSync(f.dbPath);
+  await snapshot(old,f.dbPath);
+
+  const make=cli({...f.common,operation:'reserve'});
+  assert.equal(make.reason,'RESTORE_HOLD');
+  assert.equal(make.heldAt,hold.heldAt);
+
+  const taskId='same-ledger-notion-fixture';
+  const journal=await writeNotionTaskSnapshot({
+    taskId, idempotencyKey:'notion-restore-check', type:'lead', status:'Completed', attempts:1, testRun:true,
+  }, {
+    findByTaskId:async()=>({complete:true,pages:[{id:notionId,taskId}]}),
+    updatePage:async()=>assert.fail('Notion provider invoked after restore hold'),
+  }, {dbPath:f.dbPath,controlPath:f.controlPath,eventSeq:1});
+  assert.deepEqual(journal,{state:'needs_manual_review',reason:'RESTORE_HOLD'});
 });
