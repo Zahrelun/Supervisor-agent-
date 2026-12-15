@@ -116,6 +116,7 @@ async function updateExact(transport, pageId, properties, guard) {
  */
 export async function writeNotionTaskSnapshot(snapshot, transport, { controlPath, dbPath, eventSeq } = {}) {
   const properties = toNotionTaskProperties(snapshot);
+  if (snapshot.testRun !== true) return held('TEST_MODE_REQUIRED');
   const taskId = properties['Task ID'];
   const guard = { controlPath, dbPath, eventSeq, taskId, key: snapshot.idempotencyKey, testRun: snapshot.testRun };
   const first = await lookupExact(transport, taskId);

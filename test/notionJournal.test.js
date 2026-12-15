@@ -225,3 +225,15 @@ test('an uncertain update blocks later writes pending reconciliation', async (t)
   assert.equal((await writeNotionTaskSnapshot(data, transport, newer)).reason, 'PRIOR_JOURNAL_WRITE');
   assert.equal(writes, 1);
 });
+
+test('non-fixture snapshots cannot enter the journal transport', async (t) => {
+  const guard = fixture(t);
+  const transport = {
+    findByTaskId: async () => assert.fail('unexpected lookup'),
+    claimCreate: async () => assert.fail('unexpected local claim'),
+    createPage: async () => assert.fail('unexpected create'),
+    updatePage: async () => assert.fail('unexpected update'),
+  };
+  assert.deepEqual(await writeNotionTaskSnapshot({ ...data, testRun: false }, transport, guard),
+    { state: 'needs_manual_review', reason: 'TEST_MODE_REQUIRED' });
+});
